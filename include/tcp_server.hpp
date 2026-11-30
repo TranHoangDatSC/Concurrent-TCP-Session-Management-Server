@@ -18,7 +18,7 @@ private:
     std::uint16_t port_;
 
     // Server owns the listening socket
-    UniqueFd listen_fd;
+    UniqueFd listen_fd_;
 
     // Controls the accept loop
     std::atomic<bool> running_{ false };
