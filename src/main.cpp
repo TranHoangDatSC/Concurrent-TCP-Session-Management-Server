@@ -11,7 +11,7 @@ int main() {
 
     server.start();
 
-    TerminalUI::print_system("[MAIN] Type 'quit' top stop the server\n");
+    TerminalUI::print_system("[MAIN] Type 'quit' to stop the server\n");
 
     std::string command;
 
