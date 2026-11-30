@@ -52,3 +52,16 @@ add_test(
     NAME ClientHandlerTests
     COMMAND client_handler_tests
 )
+
+# Build the TCP server
+add_executable(ctsms_server
+    src/main.cpp
+    src/tcp_server.cpp
+    src/client_handler.cpp
+)
+
+target_link_libraries(ctsms_server
+    PRIVATE
+        ctsms_protocol
+        Threads::Threads
+)
