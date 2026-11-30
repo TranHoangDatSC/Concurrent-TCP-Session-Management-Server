@@ -4,27 +4,27 @@
 #include "terminal_ui.hpp"
 
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <unistd.h>
 
+#include <cstddef>
 #include <string>
-#include <iostream>
-#include <cstring>
-#include <chrono>
 #include <thread>
 #include <cerrno>
 
+// Test result counters
 int passed = 0;
 int failed = 0;
 
 // Print the result of one test case
 void check(bool condition, const std::string& test_name) {
     if (condition) {
-        TerminalUI::print_success(test_name);
+        TerminalUI::print_success("[PASS] " + test_name);
         ++passed;
     }
     else {
-        TerminalUI::print_error(test_name);
-        --failed;
+        TerminalUI::print_error("[FAIL] " + test_name);
+        ++failed;
     }
 }
 
@@ -38,10 +38,10 @@ struct TestConnection {
         int sockets[2]; // [0] for handler, [1] for test
 
         // Create an in-memory connected stream socket pair
-        if (::socketpair(AF_UNIX, SOCK_STREAM, 0l, sockets) < 0)
+        if (::socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) < 0)
             return false;
 
-        // Set 2 sec read timeout, help tests never hang forever
+        // Set a 2-second read timeout on the test endpoint
         timeval timeout{};
         timeout.tv_sec = 2;
         timeout.tv_usec = 0;
@@ -64,16 +64,17 @@ struct TestConnection {
         // Move sockets[0] into ClientHandler
         ClientHandler handler{ UniqueFd(sockets[0]) };
 
-        // Run handler on a separate thread so test can send/recv concurrectly
+        // Run handler on a separate thread
         worker = std::thread(
             [handler = std::move(handler)]() mutable {
                 handler.run();
             }
         );
+
         return true;
     }
 
-    // Checking are these data can be send sucessfully
+    // Send all bytes to the handler
     bool sendData(const std::string& data) {
         std::size_t sent = 0;
 
@@ -88,30 +89,41 @@ struct TestConnection {
             if (n > 0) sent += static_cast<std::size_t>(n);
             else if (n < 0 && errno == EINTR) continue;
             else return false;
-        } return true;
+        }
+
+        return true;
     }
 
-    // Receive until the end of the line
-    std::string receiveLine() {
-        std::string response;
+    // Receive one complete line ending with '\n'
+    // Return true only when the complete line is received
+    bool receiveLine(std::string& response) {
+        response.clear();
         char ch;
 
         while (true) {
             ssize_t n = ::recv(client_fd.get(), &ch, 1, 0);
 
             if (n == 1) {
-                if (ch == '\n') break;
+                if (ch == '\n') return true;
                 response += ch;
             }
-            else break;
-        } return response;
+
+            else if (n < 0 && errno == EINTR) continue;
+
+            // EOF, timeout, or another socket error
+            else return false;
+        }
     }
 
+    // Stop the connection and wait for the worker
     void stop() {
         // Tell the handler that the client will not send more data
         if (client_fd.valid())
             ::shutdown(client_fd.get(), SHUT_WR);
-        if (worker.joinable()) worker.join();
+
+        if (worker.joinable())
+            worker.join();
+
         client_fd.reset();
     }
 
@@ -125,16 +137,20 @@ void testPing() {
     TestConnection connection;
 
     if (!connection.start()) {
-        check(
-            false,
-            "Start ClientHandler for PING"
-        ); return;
+        check(false, "Start ClientHandler for PING");
+        return;
     }
-    const bool sent = connection.sendData("PING\n");
-    const std::string response = connection.receiveLine();
 
-    check(send, "Send PING request");
-    check(response == "OK|PONG", "PING returns OK|PONG");
+    const bool sent = connection.sendData("PING\n");
+
+    std::string response;
+    const bool received = connection.receiveLine(response);
+
+    check(sent, "Send PING request");
+    check(
+        received && response == "OK|PONG",
+        "PING returns OK|PONG"
+    );
 
     connection.stop();
 }
@@ -149,14 +165,18 @@ void testQuit() {
     }
 
     const bool sent = connection.sendData("QUIT\n");
-    const std::string response = connection.receiveLine();
+
+    std::string response;
+    const bool received = connection.receiveLine(response);
 
     check(sent, "Send QUIT request");
-    check(response == "OK|BYE", "QUIT returns OK|BYE");
+    check(
+        received && response == "OK|BYE",
+        "QUIT returns OK|BYE"
+    );
 
     // The handler should close its socket after processing QUIT
     char ch;
-
     const ssize_t n = ::recv(connection.client_fd.get(), &ch, 1, 0);
 
     check(n == 0, "QUIT closes the client connection");
@@ -174,13 +194,16 @@ void testInvalidCommand() {
     }
 
     const bool sent = connection.sendData("UNKNOWN\n");
-    const std::string response = connection.receiveLine();
+
+    std::string response;
+    const bool received = connection.receiveLine(response);
 
     check(sent, "Send unknown command");
 
     check(
+        received &&
         response == "ERROR|INVALID_COMMAND|Unsupported command",
-        "Reject unknow command"
+        "Reject unknown command"
     );
 
     connection.stop();
@@ -196,11 +219,14 @@ void testInvalidParameters() {
     }
 
     const bool sent = connection.sendData("LOGIN|alice\n");
-    const std::string response = connection.receiveLine();
+
+    std::string response;
+    const bool received = connection.receiveLine(response);
 
     check(sent, "Send LOGIN with missing parameter");
 
     check(
+        received &&
         response == "ERROR|INVALID_PARAMETERS|Incorrect number of parameters",
         "Reject incorrect parameter count"
     );
@@ -219,12 +245,23 @@ void testMultipleRequests() {
 
     const bool sent = connection.sendData("PING\nPING\n");
 
-    const std::string response1 = connection.receiveLine();
-    const std::string response2 = connection.receiveLine();
+    std::string response1;
+    std::string response2;
+
+    const bool received1 = connection.receiveLine(response1);
+    const bool received2 = connection.receiveLine(response2);
 
     check(sent, "Send multiple requests in one write");
-    check(response1 == "OK|PONG", "Receive first PONG");
-    check(response2 == "OK|PONG", "Receive second PONG");
+
+    check(
+        received1 && response1 == "OK|PONG",
+        "Receive first PONG"
+    );
+
+    check(
+        received2 && response2 == "OK|PONG",
+        "Receive second PONG"
+    );
 
     connection.stop();
 }
@@ -241,10 +278,18 @@ void testFragmentedRequest() {
     const bool sent_first = connection.sendData("PI");
     const bool sent_second = connection.sendData("NG\n");
 
-    const std::string response = connection.receiveLine();
+    std::string response;
+    const bool received = connection.receiveLine(response);
 
-    check(sent_first && sent_second, "Send fragmented PING request");
-    check(response == "OK|PONG", "Process fragmented PING correctly");
+    check(
+        sent_first && sent_second,
+        "Send fragmented PING request"
+    );
+
+    check(
+        received && response == "OK|PONG",
+        "Process fragmented PING correctly"
+    );
 
     connection.stop();
 }
