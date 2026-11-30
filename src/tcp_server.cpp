@@ -213,6 +213,13 @@ void TCPServer::removeClient(std::size_t client_id) noexcept {
 }
 
 void TCPServer::stop() noexcept {
+    if (!running_.load() &&
+        !accept_thread_.joinable() &&
+        workers_.empty() &&
+        !listen_fd_.valid()) {
+        return;
+    }
+
     running_.store(false);
 
     // Wait until the accept loop has completely stopped
