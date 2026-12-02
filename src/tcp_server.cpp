@@ -1,5 +1,6 @@
 #include "tcp_server.hpp"
 #include "client_handler.hpp"
+#include "terminal_ui.hpp"
 
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -13,7 +14,11 @@
 #include <exception>
 
 TCPServer::TCPServer(std::uint16_t port) noexcept : port_(port) {}
-TCPServer::~TCPServer() noexcept { stop(); }
+TCPServer::~TCPServer() noexcept {
+    // Ensure that if stop() is not called externally
+    // The socket/thread are still cleaned up when the object is destroyed
+    stop();
+}
 
 void TCPServer::start() {
     if (running_.load() || accept_thread_.joinable()) {
@@ -22,8 +27,8 @@ void TCPServer::start() {
     }
 
     // Create an IPv4 TCP listening socket
+    // (AF_INET = IPv4, SOCK_STREAM = TCP)
     UniqueFd server_fd(::socket(AF_INET, SOCK_STREAM, 0));
-
     if (!server_fd.valid()) {
         std::cerr << "[ERROR] socket(): "
             << std::strerror(errno) << '\n';
@@ -35,8 +40,8 @@ void TCPServer::start() {
 
     if (::setsockopt(
         server_fd.get(),
-        SOL_SOCKET,
-        SO_REUSEADDR,
+        SOL_SOCKET,   // Socket-level option
+        SO_REUSEADDR, // Allow immediate reuse local addr/port (avoid TIME_WAIT errors)
         &reuse,
         sizeof(reuse)
     ) < 0) {
@@ -47,13 +52,14 @@ void TCPServer::start() {
 
     // Configure the server address
     sockaddr_in server_address{};
-    server_address.sin_family = AF_INET;
-    server_address.sin_addr.s_addr = htonl(INADDR_ANY);
-    server_address.sin_port = htons(port_);
+    server_address.sin_family = AF_INET;                // IPv4-style Address
+    server_address.sin_addr.s_addr = htonl(INADDR_ANY); // Listen on all IPs (0.0.0.0)
+    server_address.sin_port = htons(port_);             // Assign the port to listen on
 
     // Bind the socket to the configured IP address and port
     if (::bind(
         server_fd.get(),
+        // Cast address struct pointer to sockaddr* for bind()
         reinterpret_cast<sockaddr*>(&server_address),
         sizeof(server_address)
     ) < 0) {
@@ -63,7 +69,10 @@ void TCPServer::start() {
     }
 
     // Start listening for incoming connections
-    if (::listen(server_fd.get(), SOMAXCONN) < 0) {
+    if (::listen(
+        server_fd.get(),
+        SOMAXCONN        // Max pending connections queue size allow by OS
+    ) < 0) {
         std::cerr << "[ERROR] listen(): "
             << std::strerror(errno) << '\n';
         return;
@@ -80,6 +89,7 @@ void TCPServer::start() {
             this
         );
     }
+
     catch (const std::exception& e) {
         running_.store(false);
         listen_fd_.reset();
@@ -88,6 +98,7 @@ void TCPServer::start() {
             << e.what() << '\n';
         return;
     }
+
     std::cout << "[SERVER] Listening on port "
         << port_ << '\n';
 }
@@ -100,21 +111,30 @@ void TCPServer::acceptLoop() {
         server_poll.fd = listen_fd_.get();
         server_poll.events = POLLIN;
 
+        // Wait for a maximum of 500ms
+        // If no client is present, return 0 so that loop can cycle back to check running
         int poll_result = ::poll(&server_poll, 1, 500);
 
+        // 500ms have passed and no one has connected -> repeat the loop
         if (poll_result == 0) continue;
 
+        // Temporarily interrupted by a system signal -> retrying
         if (poll_result < 0) {
             if (errno == EINTR) continue;
 
             std::cerr << "[ERROR] poll(): "
                 << std::strerror(errno) << '\n';
-            break;
+            break; // If an error actually occurs -> Exit the loop
         }
 
+        // Check the running_ flag again after poll() returns (in case stop() was just called)
         if (!running_.load()) break;
 
-        if (server_poll.revents & (POLLERR | POLLHUP | POLLNVAL)) {
+        // Break loop if listening socket has an error, hangs up, or has an invalid fd
+        if (server_poll.revents & (
+            POLLERR            // Socket error condition
+            | POLLHUP          // Hang-up / disconnected
+            | POLLNVAL)) {     // Invalid fd (not open)
             std::cerr << "[ERROR] Listening socket is no longer available\n";
             break;
         }
@@ -130,6 +150,7 @@ void TCPServer::acceptLoop() {
         );
 
         if (raw_client_fd < 0) {
+            // Temporarily no connection / disconnected / non-blocking -> retry in the next cycle
             if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)
                 continue;
 
@@ -208,11 +229,13 @@ void TCPServer::acceptLoop() {
 }
 
 void TCPServer::removeClient(std::size_t client_id) noexcept {
+    // Lock the mutex to ensure that deletion operations on active_clients_ are thread-safe
     std::lock_guard<std::mutex> lock(clients_mutex_);
     active_clients_.erase(client_id);
 }
 
 void TCPServer::stop() noexcept {
+    // If the Server has completely stopped and there are no remaining threads/sockets, exit early
     if (!running_.load() &&
         !accept_thread_.joinable() &&
         workers_.empty() &&
@@ -220,6 +243,7 @@ void TCPServer::stop() noexcept {
         return;
     }
 
+    // Clear running_ flag to notify acceptLoop() and other threads that server is shutting down
     running_.store(false);
 
     // Wait until the accept loop has completely stopped
@@ -252,5 +276,5 @@ void TCPServer::stop() noexcept {
     // Close the listening socket
     listen_fd_.reset();
 
-    std::cout << "[SERVER] Server stopped\n";
+    TerminalUI::print_system("[SERVER] Server stopped");
 }
