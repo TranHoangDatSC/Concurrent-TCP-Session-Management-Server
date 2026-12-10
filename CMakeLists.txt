@@ -1,3 +1,4 @@
+
 cmake_minimum_required(VERSION 3.16)
 
 project(CTSMS
@@ -16,12 +17,14 @@ enable_testing()
 # Find threading support
 find_package(Threads REQUIRED)
 
-# Include project headers
-include_directories(${PROJECT_SOURCE_DIR}/include)
-
 # Build the protocol module
 add_library(ctsms_protocol
     src/protocol.cpp
+)
+
+target_include_directories(ctsms_protocol
+    PUBLIC
+        ${PROJECT_SOURCE_DIR}/include
 )
 
 # Build the protocol tests
@@ -45,7 +48,9 @@ add_executable(client_handler_tests
 )
 
 target_link_libraries(client_handler_tests
-    PRIVATE ctsms_protocol Threads::Threads
+    PRIVATE
+        ctsms_protocol
+        Threads::Threads
 )
 
 add_test(
@@ -64,4 +69,15 @@ target_link_libraries(ctsms_server
     PRIVATE
         ctsms_protocol
         Threads::Threads
+)
+
+# Build the TCP client
+add_executable(ctsms_client
+    src/client_main.cpp
+    src/tcp_client.cpp
+)
+
+target_link_libraries(ctsms_client
+    PRIVATE
+        ctsms_protocol
 )
