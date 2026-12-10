@@ -21,8 +21,8 @@ private:
     std::optional<std::string> receiveLine();
 
 public:
-    // Constructor initializes the TCPClient with an optional socket file descriptor
-    explicit TCPClient() = default;
+    // Don't use `explicit` because TCPClient just have one parameter constructor
+    TCPClient() = default;
 
     // Destructor releases the socket file descriptor
     ~TCPClient() noexcept = default;
