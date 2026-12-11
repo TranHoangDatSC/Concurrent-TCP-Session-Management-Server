@@ -16,7 +16,7 @@ public:
     ~User() noexcept = default;
 
     std::string getUsername() const;
-    bool verifyPassword(const std::string& input_password) const;
+    bool verifyPassword(const std::string& input_password);
 };
 
 class UserManager {
