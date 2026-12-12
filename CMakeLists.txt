@@ -63,6 +63,8 @@ add_executable(ctsms_server
     src/main.cpp
     src/tcp_server.cpp
     src/client_handler.cpp
+    src/user_manager.cpp
+    src/session_manager.cpp
 )
 
 target_link_libraries(ctsms_server
