@@ -1,4 +1,3 @@
-
 cmake_minimum_required(VERSION 3.16)
 
 project(CTSMS
@@ -11,23 +10,56 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# Enable testing
 enable_testing()
 
-# Find threading support
 find_package(Threads REQUIRED)
 
-# Build the protocol module
+# Find Argon2 library
+find_library(ARGON2_LIBRARY
+    NAMES argon2
+)
+
+if(NOT ARGON2_LIBRARY)
+    message(FATAL_ERROR "Argon2 library not found. Install libargon2-dev.")
+endif()
+
+# Shared include directory
+set(CTSMS_INCLUDE_DIR
+    ${PROJECT_SOURCE_DIR}/include
+)
+
+# ==========================================
+# Protocol Library
+# ==========================================
+
 add_library(ctsms_protocol
     src/protocol.cpp
 )
 
 target_include_directories(ctsms_protocol
-    PUBLIC
-        ${PROJECT_SOURCE_DIR}/include
+    PUBLIC ${CTSMS_INCLUDE_DIR}
 )
 
-# Build the protocol tests
+# ==========================================
+# PasswordHasher Library
+# ==========================================
+
+add_library(ctsms_password
+    src/password_hasher.cpp
+)
+
+target_include_directories(ctsms_password
+    PUBLIC ${CTSMS_INCLUDE_DIR}
+)
+
+target_link_libraries(ctsms_password
+    PUBLIC ${ARGON2_LIBRARY}
+)
+
+# ==========================================
+# Protocol Tests
+# ==========================================
+
 add_executable(protocol_tests
     tests/protocol_tests.cpp
 )
@@ -41,10 +73,17 @@ add_test(
     COMMAND protocol_tests
 )
 
-# Build the client handler tests
+# ==========================================
+# ClientHandler Tests
+# ==========================================
+
 add_executable(client_handler_tests
     tests/client_handler_tests.cpp
     src/client_handler.cpp
+)
+
+target_include_directories(client_handler_tests
+    PRIVATE ${CTSMS_INCLUDE_DIR}
 )
 
 target_link_libraries(client_handler_tests
@@ -58,7 +97,49 @@ add_test(
     COMMAND client_handler_tests
 )
 
-# Build the TCP server
+# ==========================================
+# PasswordHasher Tests
+# ==========================================
+
+add_executable(password_hasher_tests
+    tests/password_hasher_tests.cpp
+)
+
+target_link_libraries(password_hasher_tests
+    PRIVATE ctsms_password
+)
+
+add_test(
+    NAME PasswordHasherTests
+    COMMAND password_hasher_tests
+)
+
+# ==========================================
+# SessionManager Tests
+# ==========================================
+
+add_executable(session_manager_tests
+    tests/session_manager_tests.cpp
+    src/session_manager.cpp
+)
+
+target_include_directories(session_manager_tests
+    PRIVATE ${CTSMS_INCLUDE_DIR}
+)
+
+target_link_libraries(session_manager_tests
+    PRIVATE Threads::Threads
+)
+
+add_test(
+    NAME SessionManagerTests
+    COMMAND session_manager_tests
+)
+
+# ==========================================
+# TCP Server
+# ==========================================
+
 add_executable(ctsms_server
     src/main.cpp
     src/tcp_server.cpp
@@ -67,19 +148,30 @@ add_executable(ctsms_server
     src/session_manager.cpp
 )
 
+target_include_directories(ctsms_server
+    PRIVATE ${CTSMS_INCLUDE_DIR}
+)
+
 target_link_libraries(ctsms_server
     PRIVATE
         ctsms_protocol
+        ctsms_password
         Threads::Threads
 )
 
-# Build the TCP client
+# ==========================================
+# TCP Client
+# ==========================================
+
 add_executable(ctsms_client
     src/client_main.cpp
     src/tcp_client.cpp
 )
 
+target_include_directories(ctsms_client
+    PRIVATE ${CTSMS_INCLUDE_DIR}
+)
+
 target_link_libraries(ctsms_client
-    PRIVATE
-        ctsms_protocol
+    PRIVATE ctsms_protocol
 )
