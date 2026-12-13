@@ -175,3 +175,24 @@ target_include_directories(ctsms_client
 target_link_libraries(ctsms_client
     PRIVATE ctsms_protocol
 )
+
+# ==========================================
+# User Manager
+# ==========================================
+add_executable(user_manager_tests
+    tests/user_manager_tests.cpp
+    src/user_manager.cpp
+)
+
+target_include_directories(user_manager_tests
+    PRIVATE ${CTSMS_INCLUDE_DIR}
+)
+
+target_link_libraries(user_manager_tests
+    PRIVATE ctsms_password Threads::Threads
+)
+
+add_test(
+    NAME UserManagerTests
+    COMMAND user_manager_tests
+)
