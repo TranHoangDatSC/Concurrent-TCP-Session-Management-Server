@@ -10,6 +10,10 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    add_compile_options(-Wall -Wextra -Wpedantic)
+endif()
+
 enable_testing()
 
 find_package(Threads REQUIRED)
@@ -29,7 +33,7 @@ set(CTSMS_INCLUDE_DIR
 )
 
 # ==========================================
-# Protocol Library
+# Core Libraries
 # ==========================================
 
 add_library(ctsms_protocol
@@ -39,10 +43,6 @@ add_library(ctsms_protocol
 target_include_directories(ctsms_protocol
     PUBLIC ${CTSMS_INCLUDE_DIR}
 )
-
-# ==========================================
-# PasswordHasher Library
-# ==========================================
 
 add_library(ctsms_password
     src/password_hasher.cpp
@@ -54,6 +54,32 @@ target_include_directories(ctsms_password
 
 target_link_libraries(ctsms_password
     PUBLIC ${ARGON2_LIBRARY}
+)
+
+add_library(ctsms_session
+    src/session_manager.cpp
+)
+
+target_include_directories(ctsms_session
+    PUBLIC ${CTSMS_INCLUDE_DIR}
+)
+
+target_link_libraries(ctsms_session
+    PUBLIC Threads::Threads
+)
+
+add_library(ctsms_user
+    src/user_manager.cpp
+)
+
+target_include_directories(ctsms_user
+    PUBLIC ${CTSMS_INCLUDE_DIR}
+)
+
+target_link_libraries(ctsms_user
+    PUBLIC
+        ctsms_password
+        Threads::Threads
 )
 
 # ==========================================
@@ -120,20 +146,32 @@ add_test(
 
 add_executable(session_manager_tests
     tests/session_manager_tests.cpp
-    src/session_manager.cpp
-)
-
-target_include_directories(session_manager_tests
-    PRIVATE ${CTSMS_INCLUDE_DIR}
 )
 
 target_link_libraries(session_manager_tests
-    PRIVATE Threads::Threads
+    PRIVATE ctsms_session
 )
 
 add_test(
     NAME SessionManagerTests
     COMMAND session_manager_tests
+)
+
+# ==========================================
+# UserManager Tests
+# ==========================================
+
+add_executable(user_manager_tests
+    tests/user_manager_tests.cpp
+)
+
+target_link_libraries(user_manager_tests
+    PRIVATE ctsms_user
+)
+
+add_test(
+    NAME UserManagerTests
+    COMMAND user_manager_tests
 )
 
 # ==========================================
@@ -144,8 +182,6 @@ add_executable(ctsms_server
     src/main.cpp
     src/tcp_server.cpp
     src/client_handler.cpp
-    src/user_manager.cpp
-    src/session_manager.cpp
 )
 
 target_include_directories(ctsms_server
@@ -156,6 +192,8 @@ target_link_libraries(ctsms_server
     PRIVATE
         ctsms_protocol
         ctsms_password
+        ctsms_session
+        ctsms_user
         Threads::Threads
 )
 
@@ -174,25 +212,4 @@ target_include_directories(ctsms_client
 
 target_link_libraries(ctsms_client
     PRIVATE ctsms_protocol
-)
-
-# ==========================================
-# User Manager
-# ==========================================
-add_executable(user_manager_tests
-    tests/user_manager_tests.cpp
-    src/user_manager.cpp
-)
-
-target_include_directories(user_manager_tests
-    PRIVATE ${CTSMS_INCLUDE_DIR}
-)
-
-target_link_libraries(user_manager_tests
-    PRIVATE ctsms_password Threads::Threads
-)
-
-add_test(
-    NAME UserManagerTests
-    COMMAND user_manager_tests
 )
