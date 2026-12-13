@@ -202,15 +202,30 @@ void TCPServer::acceptLoop() {
             // Transfer the accepted socket to ClientHandler
             workers_.emplace_back(
                 [this, client_id, client = std::move(client_fd)]() mutable {
-                    ClientHandler handler(std::move(client));
+                    try {
+                        ClientHandler handler(
+                            std::move(client),
+                            user_manager_,
+                            session_manager_
+                        );
 
-                    std::cout << "[SERVER] Client "
-                        << client_id << " connected\n";
+                        std::cout << "[SERVER] Client "
+                            << client_id << " connected\n";
 
-                    handler.run();
+                        handler.run();
 
-                    std::cout << "[SERVER] Client "
-                        << client_id << " disconnected\n";
+                        std::cout << "[SERVER] Client "
+                            << client_id << " disconnected\n";
+                    }
+                    catch (const std::exception& e) {
+                        std::cerr
+                            << "[ERROR] Client worker exception: "
+                            << e.what() << '\n';
+                    }
+                    catch (...) {
+                        std::cerr
+                            << "[ERROR] Unknown client worker exception\n";
+                    }
 
                     removeClient(client_id);
                 }
@@ -250,7 +265,7 @@ void TCPServer::stop() noexcept {
     if (accept_thread_.joinable())
         accept_thread_.join();
 
-    // Wake up all active client handlers
+    // Interrupt all active client connections
     {
         std::lock_guard<std::mutex> lock(clients_mutex_);
 

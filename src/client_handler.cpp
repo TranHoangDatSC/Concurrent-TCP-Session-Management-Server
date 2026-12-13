@@ -1,82 +1,57 @@
 #include "client_handler.hpp"
+
 #include "protocol.hpp"
 #include "terminal_ui.hpp"
 
-#include <sys/socket.h> // POSIX socket I/O (recv, send)
-#include <unistd.h>     // POSIX system definitions
-#include <cerrno>       // Error codes
-#include <utility>      // std::move for ownership transfer
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include <cerrno>
+#include <cstddef>
+#include <exception>
+#include <string>
 #include <unordered_map>
 
-// Take sole ownership of client socket
-ClientHandler::ClientHandler(UniqueFd client_fd) noexcept
-    : client_fd_(std::move(client_fd)) {
+namespace {
+
+    // Protocol fields cannot contain delimiters or control characters.
+    bool isValidProtocolField(const std::string& value) {
+        if (value.empty()) {
+            return false;
+        }
+
+        for (unsigned char ch : value) {
+            if (ch < 0x20 || ch == 0x7F || ch == '|') {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+}
+
+ClientHandler::ClientHandler(
+    UniqueFd client_fd,
+    UserManager& user_manager,
+    SessionManager& session_manager
+) noexcept
+    : client_fd_(std::move(client_fd)),
+    user_manager_(user_manager),
+    session_manager_(session_manager) {
 }
 
 int ClientHandler::getClientFd() const noexcept {
-    return client_fd_.get(); // For temporary use (without transfer of ownership)
-}
-
-void ClientHandler::run() {
-    // Exit early if socket is invalid
-    if (!client_fd_.valid()) return;
-
-    // Temporary read buffer for one recv() call
-    char temp[1024];
-
-    while (true) {
-        // Block waiting for incoming bytes from the client
-        ssize_t n = ::recv(client_fd_.get(), temp, sizeof(temp), 0);
-
-        if (n > 0) {
-            // Append received bytes to persistent stream buffer
-            recv_buffer_.append(temp, static_cast<std::size_t>(n));
-
-            // Split stream buffer into complete '\n'-delimited frames
-            auto framed = Protocol::extractFrames(recv_buffer_);
-
-            // Disconnect if a single frame exceeds payload limit
-            if (framed.too_large) {
-                const std::string err = Protocol::formatError(
-                    "ERR_FRAME_TOO_LARGE",
-                    "Frame exceeds max payload size"
-                );
-                if (!sendAll(err)) {
-                    TerminalUI::print_warning(
-                        "Failed to send frame-too-large error to client fd!"
-                        + std::to_string(client_fd_.get())
-                    );
-                } break;
-            }
-
-            bool keep_running = true;
-            for (const auto& line : framed.frames) {
-                if (!handleLine(line)) {
-                    keep_running = false;
-                    break;
-                }
-            } if (!keep_running) break;
-        }
-
-        // Client closed the connection gracefully
-        else if (n == 0) break;
-
-        // Retry if interrupted by a signal, otherwise exit loop
-        else {
-            if (errno == EINTR) continue;
-            break;
-        }
-    }
-
-    // Explicitly release/close socket before thread finishes
-    client_fd_.reset();
+    return client_fd_.get();
 }
 
 bool ClientHandler::sendAll(const std::string& data) {
-    if (!client_fd_.valid()) return false;
+    if (!client_fd_.valid()) {
+        return false;
+    }
 
-    // Send data until buffer full
     std::size_t sent = 0;
+
     while (sent < data.size()) {
         const ssize_t n = ::send(
             client_fd_.get(),
@@ -84,18 +59,147 @@ bool ClientHandler::sendAll(const std::string& data) {
             data.size() - sent,
             MSG_NOSIGNAL
         );
-        if (n > 0) sent += static_cast<std::size_t>(n);
 
-        else if (n < 0 && errno == EINTR) continue;
+        if (n > 0) {
+            sent += static_cast<std::size_t>(n);
+        }
+        else if (n < 0 && errno == EINTR) {
+            continue;
+        }
+        else {
+            return false;
+        }
+    }
 
-        else return false;
-    } return true;
+    return true;
+}
+
+bool ClientHandler::isAuthenticated() {
+    if (session_id_.empty()) {
+        return false;
+    }
+
+    const auto session =
+        session_manager_.findSession(session_id_);
+
+    if (!session.has_value()) {
+        // The session may have expired.
+        session_id_.clear();
+        return false;
+    }
+
+    return true;
+}
+
+void ClientHandler::cleanupSession() {
+    if (session_id_.empty()) {
+        return;
+    }
+
+    // Remove only the session belonging to this connection.
+    session_manager_.removeSession(session_id_);
+
+    session_id_.clear();
+}
+
+void ClientHandler::run() {
+    if (!client_fd_.valid()) {
+        return;
+    }
+
+    char temp[1024];
+
+    try {
+        while (true) {
+            const ssize_t n = ::recv(
+                client_fd_.get(),
+                temp,
+                sizeof(temp),
+                0
+            );
+
+            if (n > 0) {
+                recv_buffer_.append(
+                    temp,
+                    static_cast<std::size_t>(n)
+                );
+
+                auto framed =
+                    Protocol::extractFrames(recv_buffer_);
+
+                if (framed.too_large) {
+                    sendAll(Protocol::formatError(
+                        "ERR_FRAME_TOO_LARGE",
+                        "Frame exceeds max payload size"
+                    ));
+
+                    break;
+                }
+
+                bool keep_running = true;
+
+                for (const auto& line : framed.frames) {
+                    if (!handleLine(line)) {
+                        keep_running = false;
+                        break;
+                    }
+                }
+
+                if (!keep_running) {
+                    break;
+                }
+            }
+            else if (n == 0) {
+                // Graceful client disconnect.
+                break;
+            }
+            else {
+                if (errno == EINTR) {
+                    continue;
+                }
+
+                break;
+            }
+        }
+    }
+    catch (const std::exception&) {
+        // Do not log request contents: they may contain credentials.
+        TerminalUI::print_warning(
+            "[CLIENT] An exception occurred while handling a client"
+        );
+
+        sendAll(Protocol::formatError(
+            "INTERNAL_ERROR",
+            "An internal server error occurred"
+        ));
+    }
+    catch (...) {
+        TerminalUI::print_warning(
+            "[CLIENT] An unknown exception occurred"
+        );
+
+        sendAll(Protocol::formatError(
+            "INTERNAL_ERROR",
+            "An internal server error occurred"
+        ));
+    }
+
+    // Revoke the session before closing the connection.
+    try {
+        cleanupSession();
+    }
+    catch (...) {
+        TerminalUI::print_warning(
+            "[CLIENT] Failed to clean up the client session"
+        );
+    }
+
+    client_fd_.reset();
 }
 
 bool ClientHandler::handleLine(const std::string& line) {
-    auto request = Protocol::parseRequest(line);
+    const auto request = Protocol::parseRequest(line);
 
-    // Validate request syntax
     if (!request.has_value()) {
         return sendAll(Protocol::formatError(
             "INVALID_REQUEST",
@@ -103,9 +207,9 @@ bool ClientHandler::handleLine(const std::string& line) {
         ));
     }
 
-    // Define supported commands and their expected parameter counts
     static const std::unordered_map<std::string, std::size_t>
         expected_params = {
+            { "REGISTER", 2 },
             { "LOGIN", 2 },
             { "LOGOUT", 0 },
             { "LIST_USERS", 0 },
@@ -118,8 +222,8 @@ bool ClientHandler::handleLine(const std::string& line) {
             { "QUIT", 0 }
     };
 
-    // Validate command
-    auto it = expected_params.find(request->command);
+    const auto it = expected_params.find(request->command);
+
     if (it == expected_params.end()) {
         return sendAll(Protocol::formatError(
             "INVALID_COMMAND",
@@ -127,7 +231,6 @@ bool ClientHandler::handleLine(const std::string& line) {
         ));
     }
 
-    // Validate parameter count
     if (request->params.size() != it->second) {
         return sendAll(Protocol::formatError(
             "INVALID_PARAMETERS",
@@ -135,18 +238,118 @@ bool ClientHandler::handleLine(const std::string& line) {
         ));
     }
 
-    // Handle PING command
-    if (request->command == "PING")
+    // Public commands
+    if (request->command == "PING") {
         return sendAll(Protocol::formatOK("PONG"));
-
-    // Handle QUIT command
-    if (request->command == "QUIT") {
-        if (!sendAll(Protocol::formatOK("BYE")))
-            return false;
-        return false; // Close this client connection
     }
 
-    // Valid commands are not implement yet
+    if (request->command == "QUIT") {
+        if (!sendAll(Protocol::formatOK("BYE"))) {
+            return false;
+        }
+
+        return false;
+    }
+
+    // REGISTER|username|password
+    if (request->command == "REGISTER") {
+        const std::string& username = request->params[0];
+        const std::string& password = request->params[1];
+
+        if (!isValidProtocolField(username) ||
+            !isValidProtocolField(password)) {
+            return sendAll(Protocol::formatError(
+                "INVALID_CREDENTIAL_FORMAT",
+                "Username or password contains invalid characters"
+            ));
+        }
+
+        if (!user_manager_.registerUser(username, password)) {
+            // Avoid revealing whether the username already exists.
+            return sendAll(Protocol::formatError(
+                "REGISTRATION_FAILED",
+                "Unable to register this account"
+            ));
+        }
+
+        return sendAll(Protocol::formatOK(
+            "REGISTERED",
+            username
+        ));
+    }
+
+    // LOGIN|username|password
+    if (request->command == "LOGIN") {
+        const std::string& username = request->params[0];
+        const std::string& password = request->params[1];
+
+        if (!isValidProtocolField(username) ||
+            !isValidProtocolField(password)) {
+            return sendAll(Protocol::formatError(
+                "INVALID_CREDENTIAL_FORMAT",
+                "Invalid credential format"
+            ));
+        }
+
+        if (isAuthenticated()) {
+            return sendAll(Protocol::formatError(
+                "ALREADY_AUTHENTICATED",
+                "This connection already has an active session"
+            ));
+        }
+
+        // Authenticate before attempting to create a session.
+        if (!user_manager_.authenticate(username, password)) {
+            return sendAll(Protocol::formatError(
+                "INVALID_CREDENTIALS",
+                "Invalid username or password"
+            ));
+        }
+
+        // SessionManager atomically prevents duplicate active logins.
+        auto new_session =
+            session_manager_.createSession(username);
+
+        if (!new_session.has_value()) {
+            return sendAll(Protocol::formatError(
+                "SESSION_UNAVAILABLE",
+                "Unable to create a session"
+            ));
+        }
+
+        // Keep the session ID private to this ClientHandler.
+        session_id_.swap(*new_session);
+
+        return sendAll(Protocol::formatOK(
+            "LOGIN_SUCCESS",
+            username
+        ));
+    }
+
+    // Logout
+    if (request->command == "LOGOUT") {
+        if (!isAuthenticated()) {
+            return sendAll(Protocol::formatError(
+                "NOT_AUTHENTICATED",
+                "Please log in first"
+            ));
+        }
+
+        cleanupSession();
+
+        return sendAll(Protocol::formatOK("LOGOUT_SUCCESS"));
+    }
+
+    // Protected commands
+    if (!isAuthenticated()) {
+        return sendAll(Protocol::formatError(
+            "AUTHENTICATION_REQUIRED",
+            "Please log in before using this command"
+        ));
+    }
+
+    // These commands are reserved for the next implementation stage.
+    // Authentication is already enforced.
     return sendAll(Protocol::formatError(
         "NOT_IMPLEMENTED",
         "Command is not implemented yet"

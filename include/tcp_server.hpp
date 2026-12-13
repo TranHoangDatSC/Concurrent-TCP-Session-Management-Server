@@ -1,6 +1,8 @@
 #pragma once
 
 #include "unique_fd.hpp"
+#include "user_manager.hpp"
+#include "session_manager.hpp"
 
 #include <atomic>
 #include <cstddef>
@@ -34,6 +36,11 @@ private:
     std::unordered_map<std::size_t, UniqueFd> active_clients_;
 
     std::size_t next_client_id_ = 1;
+
+    // One shared account database and session registry for the server.
+    // These must outlive all ClientHandler worker threads.
+    UserManager user_manager_;
+    SessionManager session_manager_;
 
     void acceptLoop();
     void removeClient(std::size_t client_id) noexcept;

@@ -2,6 +2,8 @@
 #include "protocol.hpp"
 #include "unique_fd.hpp"
 #include "terminal_ui.hpp"
+#include "user_manager.hpp"
+#include "session_manager.hpp"
 
 #include <sys/socket.h>
 #include <sys/time.h>
@@ -33,6 +35,9 @@ struct TestConnection {
     UniqueFd client_fd;
     std::thread worker; // Background thread running ClientHandler::run()
 
+    UserManager user_manager;
+    SessionManager session_manager;
+
     bool start() {
         // Two connected socket FDs:
         int sockets[2]; // [0] for handler, [1] for test
@@ -62,7 +67,11 @@ struct TestConnection {
         client_fd.reset(sockets[1]);
 
         // Move sockets[0] into ClientHandler
-        ClientHandler handler{ UniqueFd(sockets[0]) };
+        ClientHandler handler{
+            UniqueFd(sockets[0]),
+            user_manager,
+            session_manager,
+        };
 
         // Run handler on a separate thread
         worker = std::thread(

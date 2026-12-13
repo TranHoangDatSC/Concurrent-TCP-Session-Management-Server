@@ -115,6 +115,8 @@ target_include_directories(client_handler_tests
 target_link_libraries(client_handler_tests
     PRIVATE
         ctsms_protocol
+        ctsms_user
+        ctsms_session
         Threads::Threads
 )
 
