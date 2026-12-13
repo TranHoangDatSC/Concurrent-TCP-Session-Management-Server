@@ -1,8 +1,71 @@
 #include "tcp_client.hpp"
 #include "protocol.hpp"
+#include "terminal_ui.hpp"
 
 #include <iostream>
 #include <string>
+#include <termios.h>
+#include <unistd.h>
+
+class TerminalEchoGuard {
+private:
+    // Stores the original terminal configuration to restore it upon exit
+    termios original_settings_{};
+    bool active_ = false;
+
+public:
+    TerminalEchoGuard() noexcept {
+        if (tcgetattr(
+            STDIN_FILENO,
+            &original_settings_
+        ) != 0) return;
+
+        termios hidden_settings = original_settings_;
+        hidden_settings.c_lflag &= ~ECHO;
+
+        if (tcsetattr(
+            STDIN_FILENO,
+            TCSAFLUSH,
+            &hidden_settings) == 0)
+            active_ = true;
+    }
+
+    ~TerminalEchoGuard() noexcept {
+        if (active_)
+            tcsetattr(
+                STDIN_FILENO,
+                TCSAFLUSH,
+                &original_settings_
+            );
+    }
+
+    TerminalEchoGuard(const TerminalEchoGuard&) = delete;
+    TerminalEchoGuard& operator=(const TerminalEchoGuard&) = delete;
+
+    bool isActive() const noexcept {
+        return active_;
+    }
+};
+
+bool readHiddenPassword(std::string& password) {
+    TerminalUI::print_system("Password: ");
+    std::cout << std::flush;
+
+    TerminalEchoGuard echo_guard;
+
+    if (!echo_guard.isActive()) {
+        std::cerr << "\nUnable to disable terminal echo.\n";
+        return false;
+    }
+
+    const bool success = static_cast<bool>(
+        std::getline(std::cin, password)
+        );
+
+    // echo_guard restores terminal settings when leaving this function
+    std::cout << '\n';
+    return success;
+}
 
 int main() {
     const std::string server_ip = "127.0.0.1";
@@ -45,14 +108,31 @@ int main() {
         if (request == "exit") {
             // Ask the server to close the session gracefully
             const auto response = client.sendRequest("QUIT");
-
             if (response.has_value()) printResponse(*response);
-
             break;
         }
 
-        const auto response = client.sendRequest(request);
+        // Handle authentication commands separately to hide passwords
+        if (request == "REGISTER" || request == "LOGIN") {
+            const std::string command = request;
+            std::string username;
+            std::string password;
 
+            std::cout << "Username: ";
+            if (!std::getline(std::cin, username)) break;
+            if (!readHiddenPassword(password)) break;
+
+            request = command + "|" + username + "|" + password;
+        }
+
+        else if (request.rfind("REGISTER|", 0) == 0 ||
+            request.rfind("LOGIN|", 0) == 0) {
+            std::cerr << "Please enter REGISTER or LOGIN without parameters "
+                "to use hidden password input.\n";
+            continue;
+        }
+
+        const auto response = client.sendRequest(request);
         if (response.has_value())
             printResponse(*response);
 
