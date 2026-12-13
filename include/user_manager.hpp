@@ -1,38 +1,36 @@
 
 #pragma once
 
+#include <mutex>
 #include <string>
 #include <unordered_map>
-#include <mutex>
 
 class User {
 private:
     std::string username_;
-    std::string password_;
+    std::string password_hash_;
 
 public:
-    User(const std::string& username,
-        const std::string& password);
+    User(const std::string& username, const std::string& password_hash);
 
     ~User() noexcept = default;
 
-    const std::string& getUsername() const noexcept;
+    User(const User&) = default;
+    User& operator=(const User&) = default;
 
-    bool verifyPassword(
-        const std::string& input_password
-    ) const;
+    const std::string& getUsername() const noexcept;
+    const std::string& getPasswordHash() const noexcept;
 };
 
 class UserManager {
 private:
     std::unordered_map<std::string, User> users_;
-
-    // Allows const functions to lock the mutex
     mutable std::mutex mutex_;
 
-public:
-    UserManager();
+    static bool isValidUsername(const std::string& username);
 
+public:
+    UserManager() = default;
     ~UserManager() noexcept = default;
 
     UserManager(const UserManager&) = delete;
@@ -48,7 +46,7 @@ public:
         const std::string& password
     ) const;
 
-    bool userExists(
-        const std::string& username
-    ) const;
+    bool userExists(const std::string& username) const;
+
+    bool deleteUser(const std::string& username);
 };
