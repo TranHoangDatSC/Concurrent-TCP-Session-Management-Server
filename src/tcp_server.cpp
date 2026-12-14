@@ -213,6 +213,12 @@ void TCPServer::acceptLoop() {
             // Register the client before starting its worker
             {
                 std::lock_guard<std::mutex> lock(clients_mutex_);
+
+                if (active_clients_.size() >= MAX_CLIENTS) {
+                    std::cerr << "[SERVER] Maximum client limit reached\n";
+                    continue;
+                }
+
                 client_id = next_client_id_++;
 
                 active_clients_.emplace(
