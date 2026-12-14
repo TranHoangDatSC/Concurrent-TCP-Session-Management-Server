@@ -4,6 +4,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 class User {
 private:
@@ -47,6 +48,8 @@ public:
     ) const;
 
     bool userExists(const std::string& username) const;
+
+    std::vector<std::string> getAllUsernames() const;
 
     bool deleteUser(const std::string& username);
 };

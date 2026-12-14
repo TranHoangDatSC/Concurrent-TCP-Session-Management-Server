@@ -367,6 +367,23 @@ bool ClientHandler::handleLine(const std::string& line) {
         ));
     }
 
+    // LIST_USERS
+    if (request->command == "LIST_USERS") {
+        const auto usernames = user_manager_.getAllUsernames();
+
+        std::string payload;
+
+        for (std::size_t i = 0; i < usernames.size(); ++i) {
+            if (i > 0) payload += ",";
+            payload += usernames[i];
+        }
+
+        return sendAll(Protocol::formatOK(
+            "USER_LIST",
+            payload
+        ));
+    }
+
     // These commands are reserved for the next implementation stage.
     // Authentication is already enforced.
     return sendAll(Protocol::formatError(

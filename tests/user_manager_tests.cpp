@@ -79,6 +79,29 @@ int main() {
         "Reject username longer than 32 characters"
     );
 
+    // Username listing
+    check(
+        manager.registerUser("zeta", "ZetaStrongPassword123!"),
+        "Register user zeta for listing test"
+    );
+
+    check(
+        manager.registerUser("alpha", "AlphaStrongPassword123!"),
+        "Register user alpha for listing test"
+    );
+
+    const std::vector<std::string> usernames = manager.getAllUsernames();
+
+    check(
+        usernames == std::vector<std::string>{"alpha", "dat", "zeta"},
+        "Return all usernames in alphabetical order"
+    );
+
+    check(
+        usernames.size() == 3,
+        "Return the correct number of usernames"
+    );
+
     // Deletion
     check(
         manager.deleteUser("dat"),

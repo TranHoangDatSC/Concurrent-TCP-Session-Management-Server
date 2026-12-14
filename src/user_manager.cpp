@@ -5,6 +5,7 @@
 #include <cctype>
 #include <optional>
 #include <utility>
+#include <algorithm>
 
 // User implementation
 User::User(const std::string& username, const std::string& password_hash)
@@ -88,6 +89,23 @@ bool UserManager::authenticate(const std::string& username, const std::string& p
 bool UserManager::userExists(const std::string& username) const {
     std::lock_guard<std::mutex> lock(mutex_);
     return users_.find(username) != users_.end();
+}
+
+std::vector<std::string> UserManager::getAllUsernames() const {
+    std::vector<std::string> usernames;
+
+    std::lock_guard<std::mutex> lock(mutex_);
+
+    // Retain and save != Reverse
+    // Count the number of users here
+    usernames.reserve(users_.size());
+
+    for (const auto& entry : users_)
+        usernames.push_back(entry.first); // Just take `username`
+
+    std::sort(usernames.begin(), usernames.end());
+
+    return usernames;
 }
 
 bool UserManager::deleteUser(const std::string& username) {
