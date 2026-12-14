@@ -4,6 +4,7 @@
 #include "terminal_ui.hpp"
 #include "user_manager.hpp"
 #include "session_manager.hpp"
+#include "authentication_rate_limiter.hpp"
 
 #include <sys/socket.h>
 #include <sys/time.h>
@@ -13,6 +14,7 @@
 #include <string>
 #include <thread>
 #include <cerrno>
+#include <chrono>
 
 // Test result counters
 int passed = 0;
@@ -37,6 +39,14 @@ struct TestConnection {
 
     UserManager user_manager;
     SessionManager session_manager;
+
+    AuthenticationRateLimiter auth_rate_limiter{
+        2,
+        std::chrono::minutes(5),
+        std::chrono::minutes(15)
+    };
+
+    const std::string client_ip = "127.0.0.1";
 
     bool start() {
         // Two connected socket FDs:
@@ -71,6 +81,8 @@ struct TestConnection {
             UniqueFd(sockets[0]),
             user_manager,
             session_manager,
+            auth_rate_limiter,
+            client_ip
         };
 
         // Run handler on a separate thread
@@ -303,6 +315,59 @@ void testFragmentedRequest() {
     connection.stop();
 }
 
+// Test 7: Repeated failed logins should block the client's IP
+void testAuthenticationRateLimit() {
+    TestConnection connection;
+
+    if (!connection.start()) {
+        check(false, "Start ClientHandler for rate limit test");
+        return;
+    }
+
+    // Register an account first.
+    bool sent = connection.sendData(
+        "REGISTER|rate_limit_user|StrongPassword123!\n"
+    );
+
+    std::string response;
+    bool received = connection.receiveLine(response);
+
+    check(
+        sent && received &&
+        response == "ERROR|INVALID_CREDENTIALS|Invalid username or password",
+        "First failed login is rejected"
+    );
+
+    // Second failed login reaches the configured threshold.
+    sent = connection.sendData(
+        "LOGIN|rate_limit_user|WrongPassword123!\n"
+    );
+
+    received = connection.receiveLine(response);
+
+    check(
+        sent && received &&
+        response == "ERROR|INVALID_CREDENTIALS|Invalid username or password",
+        "Second failed login is rejected"
+    );
+
+    // Third login should be blocked before password verification.
+    sent = connection.sendData(
+        "LOGIN|rate_limit_user|StrongPassword123!\n"
+    );
+
+    received = connection.receiveLine(response);
+
+    check(
+        sent && received &&
+        response ==
+        "ERROR|RATE_LIMITED|Too many failed login attempts. Try again later",
+        "Blocked IP cannot attempt another login"
+    );
+
+    connection.stop();
+}
+
 int main() {
     TerminalUI::print_system("Running ClientHandler tests...");
 
@@ -312,6 +377,7 @@ int main() {
     testInvalidParameters();
     testMultipleRequests();
     testFragmentedRequest();
+    testAuthenticationRateLimit();
 
     TerminalUI::print_system(
         "ClientHandler tests completed. Passed: " +

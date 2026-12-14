@@ -11,6 +11,7 @@
 #include <exception>
 #include <string>
 #include <unordered_map>
+#include <utility>
 
 namespace {
 
@@ -34,11 +35,16 @@ namespace {
 ClientHandler::ClientHandler(
     UniqueFd client_fd,
     UserManager& user_manager,
-    SessionManager& session_manager
+    SessionManager& session_manager,
+    AuthenticationRateLimiter& auth_rate_limiter,
+    std::string client_ip
 ) noexcept
     : client_fd_(std::move(client_fd)),
     user_manager_(user_manager),
-    session_manager_(session_manager) {
+    session_manager_(session_manager),
+    auth_rate_limiter_(auth_rate_limiter),
+    client_ip_(std::move(client_ip)
+    ) {
 }
 
 int ClientHandler::getClientFd() const noexcept {
@@ -298,13 +304,26 @@ bool ClientHandler::handleLine(const std::string& line) {
             ));
         }
 
+        // Check the client's IP before performing expensive password verification.
+        if (auth_rate_limiter_.isBlocked(client_ip_)) {
+            return sendAll(Protocol::formatError(
+                "RATE_LIMITED",
+                "Too many failed login attempts. Try again later"
+            ));
+        }
+
         // Authenticate before attempting to create a session.
         if (!user_manager_.authenticate(username, password)) {
+            auth_rate_limiter_.recordFailure(client_ip_);
+
             return sendAll(Protocol::formatError(
                 "INVALID_CREDENTIALS",
                 "Invalid username or password"
             ));
         }
+
+        // A successful login clears the failure history for this IP.
+        auth_rate_limiter_.recordSuccess(client_ip_);
 
         // SessionManager atomically prevents duplicate active logins.
         auto new_session =
