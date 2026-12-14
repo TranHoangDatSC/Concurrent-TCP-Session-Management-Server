@@ -1,0 +1,7 @@
+{
+	"InstallScripts" : 
+	[
+		"/home/ctsms/projects/Concurrent TCP Sessions Management Server/build-tsan/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

@@ -1,0 +1,2 @@
+/usr/bin/ar qc libctsms_session.a CMakeFiles/ctsms_session.dir/src/session_manager.cpp.o
+/usr/bin/ranlib libctsms_session.a

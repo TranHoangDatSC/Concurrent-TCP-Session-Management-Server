@@ -1,0 +1,14 @@
+/home/ctsms/projects/Concurrent TCP Sessions Management Server/build-tsan/CMakeFiles/ctsms_protocol.dir
+/home/ctsms/projects/Concurrent TCP Sessions Management Server/build-tsan/CMakeFiles/ctsms_password.dir
+/home/ctsms/projects/Concurrent TCP Sessions Management Server/build-tsan/CMakeFiles/ctsms_session.dir
+/home/ctsms/projects/Concurrent TCP Sessions Management Server/build-tsan/CMakeFiles/ctsms_user.dir
+/home/ctsms/projects/Concurrent TCP Sessions Management Server/build-tsan/CMakeFiles/protocol_tests.dir
+/home/ctsms/projects/Concurrent TCP Sessions Management Server/build-tsan/CMakeFiles/client_handler_tests.dir
+/home/ctsms/projects/Concurrent TCP Sessions Management Server/build-tsan/CMakeFiles/password_hasher_tests.dir
+/home/ctsms/projects/Concurrent TCP Sessions Management Server/build-tsan/CMakeFiles/session_manager_tests.dir
+/home/ctsms/projects/Concurrent TCP Sessions Management Server/build-tsan/CMakeFiles/user_manager_tests.dir
+/home/ctsms/projects/Concurrent TCP Sessions Management Server/build-tsan/CMakeFiles/ctsms_server.dir
+/home/ctsms/projects/Concurrent TCP Sessions Management Server/build-tsan/CMakeFiles/ctsms_client.dir
+/home/ctsms/projects/Concurrent TCP Sessions Management Server/build-tsan/CMakeFiles/test.dir
+/home/ctsms/projects/Concurrent TCP Sessions Management Server/build-tsan/CMakeFiles/edit_cache.dir
+/home/ctsms/projects/Concurrent TCP Sessions Management Server/build-tsan/CMakeFiles/rebuild_cache.dir

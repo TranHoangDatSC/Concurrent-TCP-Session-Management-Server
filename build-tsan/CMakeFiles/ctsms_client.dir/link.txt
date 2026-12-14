@@ -1,0 +1,1 @@
+/usr/bin/c++ -fsanitize=thread -g -fsanitize=thread -Wl,--dependency-file=CMakeFiles/ctsms_client.dir/link.d CMakeFiles/ctsms_client.dir/src/client_main.cpp.o CMakeFiles/ctsms_client.dir/src/tcp_client.cpp.o -o ctsms_client  libctsms_protocol.a

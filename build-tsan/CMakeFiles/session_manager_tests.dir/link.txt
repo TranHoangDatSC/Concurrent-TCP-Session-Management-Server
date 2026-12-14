@@ -1,0 +1,1 @@
+/usr/bin/c++ -fsanitize=thread -g -fsanitize=thread -Wl,--dependency-file=CMakeFiles/session_manager_tests.dir/link.d CMakeFiles/session_manager_tests.dir/tests/session_manager_tests.cpp.o -o session_manager_tests  libctsms_session.a

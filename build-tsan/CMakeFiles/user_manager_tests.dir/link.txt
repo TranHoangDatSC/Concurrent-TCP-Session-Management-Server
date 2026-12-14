@@ -1,0 +1,1 @@
+/usr/bin/c++ -fsanitize=thread -g -fsanitize=thread -Wl,--dependency-file=CMakeFiles/user_manager_tests.dir/link.d CMakeFiles/user_manager_tests.dir/tests/user_manager_tests.cpp.o -o user_manager_tests  libctsms_user.a libctsms_password.a /usr/lib/x86_64-linux-gnu/libargon2.so

@@ -215,3 +215,36 @@ target_include_directories(ctsms_client
 target_link_libraries(ctsms_client
     PRIVATE ctsms_protocol
 )
+
+# ==========================================
+# Authentication Rate Limiter
+# ==========================================
+
+add_library(ctsms_rate_limiter
+    src/authentication_rate_limiter.cpp
+)
+
+target_include_directories(ctsms_rate_limiter
+    PUBLIC ${CTSMS_INCLUDE_DIR}
+)
+
+target_link_libraries(ctsms_rate_limiter
+    PUBLIC Threads::Threads
+)
+
+# ==========================================
+# Authentication Rate Limiter Tests
+# ==========================================
+
+add_executable(authentication_rate_limiter_tests
+    tests/authentication_rate_limiter_tests.cpp
+)
+
+target_link_libraries(authentication_rate_limiter_tests
+    PRIVATE ctsms_rate_limiter
+)
+
+add_test(
+    NAME AuthenticationRateLimiterTests
+    COMMAND authentication_rate_limiter_tests
+)
