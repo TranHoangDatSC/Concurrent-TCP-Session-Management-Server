@@ -818,48 +818,90 @@ Use separate terminal windows for separate clients.
 
 ### TC-MULTI-07 --- Maximum client count
 
-**Purpose:** Check the server's configured `MAX_CLIENTS = 20`.
+**Purpose:** Verify that the server enforces the configured `MAX_CLIENTS = 20`.
 
-**Preparation:** Use `nc` to hold connections open. Open a separate
-terminal for the following helper command:
+**Preparation:** Start the latest server build. Keep the server terminal visible to observe server logs.
 
-``` bash
+**Step 1: Open 20 concurrent connections**
+
+Open another terminal:
+
+```bash
+rm -f /tmp/ctsms_nc_pids
+
 for i in $(seq 1 20); do
     (tail -f /dev/null | nc 127.0.0.1 8080) &
     echo $! >> /tmp/ctsms_nc_pids
 done
+
+sleep 2
 ```
 
-Check the number of established connections:
+**Step 2: Verify the active connections**
 
-``` bash
-ss -tn state established '( sport = :8080 )'
+```bash
+ss -tn state established '( sport = :8080 )' | tail -n +2 | wc -l
 ```
 
-Then attempt one more connection:
+Expected output:
 
-``` bash
-nc -v 127.0.0.1 8080
+```text
+20
 ```
 
-**Expected:**
+**Step 3: Attempt the 21st connection**
 
--   The server accepts no more than its configured maximum of 20 active
-    clients.
--   The additional connection is rejected or closed.
--   The server remains responsive.
+Keep all 20 existing connections open. In the same terminal, run:
+
+```bash
+python3 - <<'PY'
+import socket
+
+try:
+    with socket.create_connection(("127.0.0.1", 8080), timeout=3) as sock:
+        sock.sendall(b"PING\n")
+        sock.settimeout(3)
+        response = sock.recv(1024)
+        print("Server response:", repr(response))
+except OSError as error:
+    print("Connection rejected:", error)
+PY
+```
+
+**Step 4: Verify the result**
+
+Check the server terminal.
+
+Expected:
+
+- The server logs `Maximum client limit reached`.
+- The 21st client does not receive `OK|PONG`.
+- The 21st connection is closed or rejected by the application.
+- The original 20 clients remain connected.
+- The server remains responsive.
+
+Check the established connection count again:
+
+```bash
+ss -tn state established '( sport = :8080 )' | tail -n +2 | wc -l
+```
+
+Expected output:
+
+```text
+20
+```
 
 **Cleanup the helper clients:**
 
-``` bash
+```bash
 if [ -f /tmp/ctsms_nc_pids ]; then
     xargs -r kill < /tmp/ctsms_nc_pids
     rm -f /tmp/ctsms_nc_pids
 fi
 ```
 
-If the test is interrupted, run the cleanup command before continuing.
-Do not kill unrelated processes.
+If the test is interrupted, run the cleanup command before continuing. Do not kill unrelated processes.
 
 ------------------------------------------------------------------------
 
