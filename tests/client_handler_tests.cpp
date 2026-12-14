@@ -331,6 +331,21 @@ void testAuthenticationRateLimit() {
 
     std::string response;
     bool received = connection.receiveLine(response);
+    std::cout << "[DEBUG] Response: " << response << '\n';
+
+    check(
+        sent && received &&
+        response == "OK|REGISTERED|rate_limit_user",
+        "Register account for rate limit test"
+    );
+
+    // First failed login.
+    sent = connection.sendData(
+        "LOGIN|rate_limit_user|WrongPassword123!\n"
+    );
+
+    received = connection.receiveLine(response);
+    std::cout << "[DEBUG] Response: " << response << '\n';
 
     check(
         sent && received &&
@@ -344,6 +359,7 @@ void testAuthenticationRateLimit() {
     );
 
     received = connection.receiveLine(response);
+    std::cout << "[DEBUG] Response: " << response << '\n';
 
     check(
         sent && received &&
@@ -357,6 +373,7 @@ void testAuthenticationRateLimit() {
     );
 
     received = connection.receiveLine(response);
+    std::cout << "[DEBUG] Response: " << response << '\n';
 
     check(
         sent && received &&
