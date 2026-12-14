@@ -1151,19 +1151,92 @@ Expected:
 -   The server starts successfully.
 -   A client can connect and send `PING`.
 
-### TC-SERVER-05 --- Repeated connect/disconnect
+### TC-SERVER-05 — Repeated connect/disconnect
 
-1.  Connect and disconnect clients repeatedly (for example, 30 cycles).
-2.  Observe server logs and process stability.
-3.  Check listening port after the cycles.
+**Step 1: Start the server**
 
-Expected:
+Open Terminal 1:
 
--   Server remains running.
--   No descriptor exhaustion or crash occurs during this small test.
--   New clients can continue connecting.
+```bash
+./build/ctsms_server
+```
 
-This is a basic smoke test, not a proof that no resource leak exists.
+Keep the server running.
+
+**Step 2: Run 30 connection cycles**
+
+Open Terminal 2:
+
+```bash
+python3 - <<'PY'
+import socket
+
+HOST = "127.0.0.1"
+PORT = 8080
+CYCLES = 30
+
+success = 0
+
+for i in range(1, CYCLES + 1):
+    try:
+        with socket.create_connection((HOST, PORT), timeout=3) as sock:
+            sock.settimeout(3)
+            sock.sendall(b"PING\n")
+
+            response = sock.recv(1024).decode().strip()
+
+            if response.startswith("OK|PONG"):
+                success += 1
+                print(f"[PASS] Cycle {i}: {response}")
+            else:
+                print(f"[FAIL] Cycle {i}: Unexpected response: {response}")
+
+    except (OSError, socket.timeout) as error:
+        print(f"[FAIL] Cycle {i}: {error}")
+
+print(f"\nSuccessful cycles: {success}/{CYCLES}")
+
+if success == CYCLES:
+    print("[PASS] All connection cycles completed.")
+else:
+    print("[FAIL] Some connection cycles failed.")
+PY
+```
+
+**Step 3: Check the server process**
+
+In Terminal 2:
+
+```bash
+pgrep -af ctsms_server
+```
+
+Expected: The server process is still running.
+
+**Step 4: Check the listening port**
+
+```bash
+ss -ltnp | grep ':8080'
+```
+
+Expected: The server is still listening on port 8080.
+
+**Step 5: Observe server logs**
+
+Return to Terminal 1.
+
+Check that the server continues running and handles repeated connections without crashing.
+
+**Expected result:**
+
+- All 30 connection cycles succeed.
+- The server remains running.
+- Port 8080 remains in LISTEN state.
+- No obvious descriptor exhaustion or crash occurs.
+
+**Result: PASS / FAIL**
+
+Note: This is a basic smoke test. It does not prove that the server has no resource leaks.
 
 ------------------------------------------------------------------------
 
