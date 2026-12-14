@@ -117,6 +117,7 @@ target_link_libraries(client_handler_tests
         ctsms_protocol
         ctsms_user
         ctsms_session
+        ctsms_rate_limiter
         Threads::Threads
 )
 
@@ -196,6 +197,7 @@ target_link_libraries(ctsms_server
         ctsms_password
         ctsms_session
         ctsms_user
+        ctsms_rate_limiter
         Threads::Threads
 )
 

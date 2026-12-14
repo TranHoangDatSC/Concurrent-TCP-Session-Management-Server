@@ -3,6 +3,7 @@
 #include "unique_fd.hpp"
 #include "user_manager.hpp"
 #include "session_manager.hpp"
+#include "authentication_rate_limiter.hpp"
 
 #include <atomic>
 #include <cstddef>
@@ -41,6 +42,7 @@ private:
     // These must outlive all ClientHandler worker threads.
     UserManager user_manager_;
     SessionManager session_manager_;
+    AuthenticationRateLimiter auth_rate_limiter_;
 
     void acceptLoop();
     void removeClient(std::size_t client_id) noexcept;

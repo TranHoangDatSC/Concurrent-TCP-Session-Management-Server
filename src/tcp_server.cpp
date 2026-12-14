@@ -7,6 +7,12 @@
 #include <poll.h>
 #include <unistd.h>
 
+/**
+ * Provides inet_ntop() to convert an IPv4 address
+ * from binary form to a string representation.
+ */
+#include <arpa/inet.h>
+
 #include <cerrno>
 #include <cstring>
 #include <iostream>
@@ -165,6 +171,22 @@ void TCPServer::acceptLoop() {
         // TCPServer temporarily owns the accepted client socket
         UniqueFd client_fd(raw_client_fd);
 
+        // Convert the client's IPv4 address to a readable string
+        char client_ip_buffer[INET_ADDRSTRLEN];
+
+        if (::inet_ntop(
+            AF_INET,
+            &client_address.sin_addr,
+            client_ip_buffer,
+            sizeof(client_ip_buffer)
+        ) == nullptr) {
+            std::cerr << "[ERROR] inet_ntop(): "
+                << std::strerror(errno) << "\n";
+            continue;
+        }
+
+        const std::string client_ip(client_ip_buffer);
+
         // Enforce the maxium number of active clients
         {
             std::lock_guard<std::mutex> lock(clients_mutex_);
@@ -201,12 +223,17 @@ void TCPServer::acceptLoop() {
 
             // Transfer the accepted socket to ClientHandler
             workers_.emplace_back(
-                [this, client_id, client = std::move(client_fd)]() mutable {
+                [this,
+                client_id,
+                client_ip,
+                client = std::move(client_fd)]() mutable {
                     try {
                         ClientHandler handler(
                             std::move(client),
                             user_manager_,
-                            session_manager_
+                            session_manager_,
+                            auth_rate_limiter_,
+                            client_ip
                         );
 
                         std::cout << "[SERVER] Client "
