@@ -1,2 +1,0 @@
-/usr/bin/ar qc libctsms_password.a CMakeFiles/ctsms_password.dir/src/password_hasher.cpp.o
-/usr/bin/ranlib libctsms_password.a

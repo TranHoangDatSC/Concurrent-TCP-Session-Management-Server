@@ -1,2 +1,0 @@
-/usr/bin/ar qc libctsms_user.a CMakeFiles/ctsms_user.dir/src/user_manager.cpp.o
-/usr/bin/ranlib libctsms_user.a

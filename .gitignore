@@ -1,6 +1,7 @@
 # Build directories
 .vscode/
 build/
+build-tsan/
 cmake-build-*/
 
 # Compiled files
