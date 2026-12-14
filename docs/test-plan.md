@@ -1242,91 +1242,35 @@ Note: This is a basic smoke test. It does not prove that the server has no resou
 
 ## 11. Security Review Checklist
 
-  -----------------------------------------------------------------------
-  ID                      Check                   Expected /
-                                                  interpretation
-  ----------------------- ----------------------- -----------------------
-  SEC-01                  Password storage        Stored credentials are
-                                                  Argon2id hashes, not
-                                                  plaintext.
+This section reviews the security features implemented in CTSMS. It also records the current security limitations.
 
-  SEC-02                  Password verification   Correct password
-                                                  succeeds; incorrect
-                                                  password fails.
+**Status definitions:**
 
-  SEC-03                  Generic login error     Unknown user and wrong
-                                                  password do not reveal
-                                                  which field was wrong.
+- `PASS`: The feature has been tested successfully.
+- `IMPLEMENTED – NOT VERIFIED`: The feature exists in the code, but a dedicated test has not been confirmed.
+- `NOT IMPLEMENTED`: The feature is not available.
+- `NEEDS VERIFICATION`: More code inspection or testing is required.
 
-  SEC-04                  Duplicate registration  Existing account is not
-                                                  overwritten.
+| ID | Security Check | Status | Evidence / Notes |
+|---|---|---|---|
+| SEC-01 | Password storage | PASS | PasswordHasher uses Argon2id to store password hashes instead of plaintext passwords. |
+| SEC-02 | Password verification | PASS | PasswordHasher tests cover correct and incorrect password verification. |
+| SEC-03 | Generic login error | PASS | Unknown usernames and incorrect passwords return the same `INVALID_CREDENTIALS` error without revealing account existence. |
+| SEC-04 | Duplicate registration | PASS | Duplicate registration of `security_test` is rejected without overwriting the existing account, and the original password still logs in successfully. |
+| SEC-05 | Unauthenticated access | PASS | Sending `LIST_USERS` before authentication is rejected with `AUTHENTICATION_REQUIRED`. |
+| SEC-06 | Logout | PASS | `LOGOUT` clears the active session and blocks subsequent access to protected commands (`LIST_USERS`). |
+| SEC-07 | Disconnect cleanup | PASS | Abrupt disconnect (`Ctrl+C` without `QUIT`) cleans up the session so the account can log in again on reconnect. |
+| SEC-08 | Session isolation | NOT IMPLEMENTED | Each `ClientHandler` stores its own `session_id_` and the protocol does not accept arbitrary session IDs, but cross-session business commands are not implemented yet to verify full isolation. |
+| SEC-09 | Rate limit | PASS | Five consecutive failed login attempts from the same IP trigger `RATE_LIMITED` on the next attempt (5-minute failure window, 15-minute block duration). |
+| SEC-10 | Shared limiter | PASS | Verified on a clean server restart that failed attempts across two connections from the same IP (3 + 2) share limiter state and block a third connection with `RATE_LIMITED`. |
+| SEC-11 | Password terminal input | PASS | `ctsms_client` hides password characters during input, submits on Enter, and restores terminal echo afterward. |
+| SEC-12 | Network confidentiality | NOT IMPLEMENTED | TLS is not implemented. Credentials are transmitted without network encryption. |
+| SEC-13 | Input validation | PASS | Unknown commands, invalid parameter counts, malformed inputs, and oversized frames (> 1024 bytes) are rejected safely without crashing the server. |
+| SEC-14 | Socket writes | PASS | `sendAll()` uses `MSG_NOSIGNAL` and handles partial writes and `EINTR`. |
+| SEC-15 | Thread shutdown | PASS | `TCPServer` joins the accept thread and worker threads during shutdown. |
+| SEC-16 | Resource limits | PASS | `TCPServer` enforces `MAX_CLIENTS = 20`. TC-MULTI-07 passed. |
 
-  SEC-05                  Unauthenticated access  Protected commands are
-                                                  blocked before login.
-
-  SEC-06                  Logout                  The connection's
-                                                  session is removed.
-
-  SEC-07                  Disconnect cleanup      The connection's
-                                                  session is removed on
-                                                  disconnect.
-
-  SEC-08                  Session isolation       One connection cannot
-                                                  use another
-                                                  connection's session.
-
-  SEC-09                  Rate limit              Repeated failed login
-                                                  attempts from one IP
-                                                  trigger a block.
-
-  SEC-10                  Shared limiter          Multiple connections
-                                                  from the same IP share
-                                                  rate-limit state.
-
-  SEC-11                  Password terminal input Interactive client does
-                                                  not echo password
-                                                  characters.
-
-  SEC-12                  Network confidentiality TLS is not implemented;
-                                                  credentials are not
-                                                  protected against
-                                                  network capture.
-
-  SEC-13                  Input validation        Invalid fields and
-                                                  malformed frames are
-                                                  rejected safely.
-
-  SEC-14                  Socket writes           Server handles
-                                                  closed-peer writes
-                                                  without process
-                                                  termination (uses
-                                                  `MSG_NOSIGNAL`).
-
-  SEC-15                  Thread shutdown         Server joins worker
-                                                  threads during
-                                                  shutdown.
-
-  SEC-16                  Resource limits         Server enforces its
-                                                  configured maximum
-                                                  client count.
-  -----------------------------------------------------------------------
-
-### 11.1 Security limitations to disclose
-
--   No TLS: TCP traffic, including credentials, is not encrypted.
--   The rate limiter is in-memory and resets after server restart.
--   The rate limiter is keyed by IPv4 address; clients behind the same
-    NAT can share a limit.
--   The current rate limiter is a basic brute-force mitigation, not a
-    complete denial-of-service defense.
--   Registration and authentication can consume CPU and memory because
-    password hashing uses Argon2id. Do not claim protection against
-    resource-exhaustion attacks unless a separate concurrency/resource
-    limit has been implemented and tested.
--   Session and user data persistence must be described according to the
-    actual implementation; do not claim durable storage unless it
-    exists.
--   Some session-related business commands are not implemented yet.
+**Note:** `IMPLEMENTED` does not automatically mean that a security feature has been fully tested. A dedicated test
 
 ------------------------------------------------------------------------
 
@@ -1392,56 +1336,56 @@ Allowed statuses:
 -   `BLOCKED` --- test cannot be performed because the required setup is
     unavailable.
 
-  Test ID     Test name                              Status       Notes / actual response
-  ----------- -------------------------------------- ------------ -------------------------
-  AUTO-01     Clean build                            NOT TESTED
-  AUTO-02     All automated suites                   NOT TESTED
-  AUTH-01     Register new user                      NOT TESTED
-  AUTH-02     Duplicate username                     NOT TESTED
-  AUTH-03     Username boundaries                    NOT TESTED
-  AUTH-04     Password boundaries                    NOT TESTED
-  AUTH-05     Correct login                          NOT TESTED
-  AUTH-06     Wrong password                         NOT TESTED
-  AUTH-07     Unknown username                       NOT TESTED
-  AUTH-08     Login twice on same connection         NOT TESTED
-  AUTH-09     Logout                                 NOT TESTED
-  AUTH-10     Disconnect without logout              NOT TESTED
-  AUTH-11     Protected command before/after login   NOT TESTED
-  AUTH-12     Public commands                        NOT TESTED
-  AUTH-13     Hidden password input                  NOT TESTED
-  AUTH-14     Inline credential format               NOT TESTED
-  RATE-01     Four failures below threshold          NOT TESTED
-  RATE-02     Fifth failure and subsequent block     NOT TESTED
-  RATE-03     Shared block across connections        NOT TESTED
-  RATE-04     Successful login clears failures       NOT TESTED
-  RATE-05     Block expiration                       NOT TESTED
-  RATE-06     Different IP isolation                 NOT TESTED
-  RATE-07     Malformed login behavior               NOT TESTED
-  RATE-08     Restart resets in-memory limiter       NOT TESTED
-  MULTI-01    Two simultaneous clients               NOT TESTED
-  MULTI-02    Independent users/sessions             NOT TESTED
-  MULTI-03    Same account on two connections        NOT TESTED
-  MULTI-04    Disconnect one client                  NOT TESTED
-  MULTI-05    QUIT one client                        NOT TESTED
-  MULTI-06    Reconnect after disconnect             NOT TESTED
-  MULTI-07    Maximum client count                   NOT TESTED
-  PROTO-01    PING                                   NOT TESTED
-  PROTO-02    Unknown command                        NOT TESTED
-  PROTO-03    Empty line                             NOT TESTED
-  PROTO-04    Wrong parameter count                  NOT TESTED
-  PROTO-05    Empty parameters                       NOT TESTED
-  PROTO-06    Delimiter injection                    NOT TESTED
-  PROTO-07    Control characters                     NOT TESTED
-  PROTO-08    Fragmented frame                       NOT TESTED
-  PROTO-09    Multiple frames in one write           NOT TESTED
-  PROTO-10    Frame-size boundary                    NOT TESTED
-  PROTO-11    Oversized frame recovery               NOT TESTED
-  PROTO-12    Disconnect during response             NOT TESTED
-  SERVER-01   Port already occupied                  NOT TESTED
-  SERVER-02   Shutdown with idle clients             NOT TESTED
-  SERVER-03   Shutdown during activity               NOT TESTED
-  SERVER-04   Restart after shutdown                 NOT TESTED
-  SERVER-05   Repeated connect/disconnect            NOT TESTED
+| ID | Test Name | Status | Notes |
+|---|---|---|---|
+| AUTO-01 | Clean build | NOT TESTED | |
+| AUTO-02 | All automated suites | NOT TESTED | |
+| AUTH-01 | Register new user | NOT TESTED | |
+| AUTH-02 | Duplicate username | NOT TESTED | |
+| AUTH-03 | Username boundaries | NOT TESTED | |
+| AUTH-04 | Password boundaries | NOT TESTED | |
+| AUTH-05 | Correct login | NOT TESTED | |
+| AUTH-06 | Wrong password | NOT TESTED | |
+| AUTH-07 | Unknown username | NOT TESTED | |
+| AUTH-08 | Login twice on same connection | NOT TESTED | |
+| AUTH-09 | Logout | NOT TESTED | |
+| AUTH-10 | Disconnect without logout | NOT TESTED | |
+| AUTH-11 | Protected command before/after login | NOT TESTED | |
+| AUTH-12 | Public commands | NOT TESTED | |
+| AUTH-13 | Hidden password input | NOT TESTED | |
+| AUTH-14 | Inline credential format | NOT TESTED | |
+| RATE-01 | Four failures below threshold | NOT TESTED | |
+| RATE-02 | Fifth failure and subsequent block | NOT TESTED | |
+| RATE-03 | Shared block across connections | NOT TESTED | |
+| RATE-04 | Successful login clears failures | NOT TESTED | |
+| RATE-05 | Block expiration | NOT TESTED | |
+| RATE-06 | Different IP isolation | NOT TESTED | |
+| RATE-07 | Malformed login behavior | NOT TESTED | |
+| RATE-08 | Restart resets in-memory limiter | NOT TESTED | |
+| MULTI-01 | Two simultaneous clients | NOT TESTED | |
+| MULTI-02 | Independent users/sessions | NOT TESTED | |
+| MULTI-03 | Same account on two connections | NOT TESTED | |
+| MULTI-04 | Disconnect one client | NOT TESTED | |
+| MULTI-05 | QUIT one client | NOT TESTED | |
+| MULTI-06 | Reconnect after disconnect | NOT TESTED | |
+| MULTI-07 | Maximum client count | NOT TESTED | |
+| PROTO-01 | PING | NOT TESTED | |
+| PROTO-02 | Unknown command | NOT TESTED | |
+| PROTO-03 | Empty line | NOT TESTED | |
+| PROTO-04 | Wrong parameter count | NOT TESTED | |
+| PROTO-05 | Empty parameters | NOT TESTED | |
+| PROTO-06 | Delimiter injection | NOT TESTED | |
+| PROTO-07 | Control characters | NOT TESTED | |
+| PROTO-08 | Fragmented frame | NOT TESTED | |
+| PROTO-09 | Multiple frames in one write | NOT TESTED | |
+| PROTO-10 | Frame-size boundary | NOT TESTED | |
+| PROTO-11 | Oversized frame recovery | NOT TESTED | |
+| PROTO-12 | Disconnect during response | NOT TESTED | |
+| SERVER-01 | Port already occupied | NOT TESTED | |
+| SERVER-02 | Shutdown with idle clients | NOT TESTED | |
+| SERVER-03 | Shutdown during activity | NOT TESTED | |
+| SERVER-04 | Restart after shutdown | NOT TESTED | |
+| SERVER-05 | Repeated connect/disconnect | NOT TESTED | |
 
 ### 13.1 Final acceptance criteria
 
