@@ -5,13 +5,15 @@
 
 #include <sys/socket.h>
 #include <unistd.h>
-
+#include <poll.h>
 #include <cerrno>
 #include <cstddef>
 #include <exception>
 #include <string>
 #include <unordered_map>
 #include <utility>
+#include <chrono>
+#include <algorithm>
 
 namespace {
 
@@ -109,65 +111,101 @@ void ClientHandler::cleanupSession() {
 }
 
 void ClientHandler::run() {
-    if (!client_fd_.valid()) {
+    if (!client_fd_.valid())
         return;
-    }
+
+    constexpr auto IDLE_TIMEOUT = std::chrono::seconds(45);
+    using Clock = std::chrono::steady_clock;
+    auto last_activity = Clock::now();
 
     char temp[1024];
 
     try {
         while (true) {
-            const ssize_t n = ::recv(
-                client_fd_.get(),
-                temp,
-                sizeof(temp),
-                0
+            const auto now = Clock::now();
+            const auto elapsed = now - last_activity;
+
+            if (elapsed >= IDLE_TIMEOUT) {
+                TerminalUI::print_warning(
+                    "[CLIENT] Client connection time out"
+                ); break;
+            }
+
+            const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
+                IDLE_TIMEOUT - elapsed
             );
 
-            if (n > 0) {
-                recv_buffer_.append(
+            // poll() accepts an integer timeout in milliseconds
+            // Round up to avoid timing out slightly earlier than 45 seconds
+            const auto timeout_ms = static_cast<int>(remaining.count() + 1);
+
+            struct pollfd pfd {};
+            pfd.fd = client_fd_.get();
+            pfd.events = POLLIN;
+
+            const int poll_result = ::poll(
+                &pfd, 1, timeout_ms
+            );
+
+            // The waiting period has expired
+            // Recheck the actual elapsed time before disconnecting
+            if (poll_result == 0) continue;
+
+            // Check errors
+            if (poll_result < 0) {
+                if (errno == EINTR) continue;
+                break;
+            }
+
+            // Validate pfd
+            if (pfd.revents & POLLNVAL) break;
+
+            if (pfd.revents & POLLIN | POLLHUP | POLLERR) {
+                const ssize_t n = ::recv(
+                    client_fd_.get(),
                     temp,
-                    static_cast<std::size_t>(n)
+                    sizeof(temp),
+                    0
                 );
+                if (n > 0) {
+                    // Receiving data resets the idle timer.
+                    last_activity = Clock::now();
 
-                auto framed =
-                    Protocol::extractFrames(recv_buffer_);
+                    recv_buffer_.append(
+                        temp,
+                        static_cast<std::size_t>(n)
+                    );
 
-                if (framed.too_large) {
-                    sendAll(Protocol::formatError(
-                        "ERR_FRAME_TOO_LARGE",
-                        "Frame exceeds max payload size"
-                    ));
+                    auto framed = Protocol::extractFrames(recv_buffer_);
 
-                    break;
-                }
-
-                bool keep_running = true;
-
-                for (const auto& line : framed.frames) {
-                    if (!handleLine(line)) {
-                        keep_running = false;
-                        break;
+                    if (framed.too_large) {
+                        sendAll(Protocol::formatError(
+                            "ERR_FRAME_TOO_LARGE",
+                            "Frame exceeds max payload size"
+                        )); break;
                     }
-                }
 
-                if (!keep_running) {
+                    bool keep_running = true;
+
+                    for (const auto& line : framed.frames) {
+                        if (!handleLine(line)) {
+                            keep_running = false;
+                            break;
+                        }
+                    }
+
+                    if (!keep_running) break;
+                }
+                else if (n == 0) break;
+                else {
+                    if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)
+                        continue;
                     break;
                 }
-            }
-            else if (n == 0) {
-                // Graceful client disconnect.
-                break;
-            }
-            else {
-                if (errno == EINTR) {
-                    continue;
-                }
-
-                break;
             }
         }
     }
+
     catch (const std::exception&) {
         // Do not log request contents: they may contain credentials.
         TerminalUI::print_warning(

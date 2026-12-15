@@ -55,6 +55,6 @@ public:
     TCPServer(const TCPServer&) = delete;
     TCPServer& operator=(const TCPServer&) = delete;
 
-    void start();
+    bool start();
     void stop() noexcept;
 };

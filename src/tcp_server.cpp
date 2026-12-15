@@ -26,10 +26,10 @@ TCPServer::~TCPServer() noexcept {
     stop();
 }
 
-void TCPServer::start() {
+bool TCPServer::start() {
     if (running_.load() || accept_thread_.joinable()) {
         std::cerr << "[ERROR] Server is already running or not fully stopped\n";
-        return;
+        return false;
     }
 
     // Create an IPv4 TCP listening socket
@@ -38,7 +38,7 @@ void TCPServer::start() {
     if (!server_fd.valid()) {
         std::cerr << "[ERROR] socket(): "
             << std::strerror(errno) << '\n';
-        return;
+        return false;
     }
 
     // Allow the server to reuse its local address
@@ -53,7 +53,7 @@ void TCPServer::start() {
     ) < 0) {
         std::cerr << "[ERROR] setsockopt(): "
             << std::strerror(errno) << '\n';
-        return;
+        return false;
     }
 
     // Configure the server address
@@ -71,7 +71,7 @@ void TCPServer::start() {
     ) < 0) {
         std::cerr << "[ERROR] bind(): "
             << std::strerror(errno) << '\n';
-        return;
+        return false;
     }
 
     // Start listening for incoming connections
@@ -81,7 +81,7 @@ void TCPServer::start() {
     ) < 0) {
         std::cerr << "[ERROR] listen(): "
             << std::strerror(errno) << '\n';
-        return;
+        return false;
     }
 
     // Transfer ownership of the listening socket to TCPServer
@@ -102,11 +102,13 @@ void TCPServer::start() {
 
         std::cerr << "[ERROR] Cannot start accept thread: "
             << e.what() << '\n';
-        return;
+        return false;
     }
 
     std::cout << "[SERVER] Listening on port "
         << port_ << '\n';
+
+    return true;
 }
 
 void TCPServer::acceptLoop() {

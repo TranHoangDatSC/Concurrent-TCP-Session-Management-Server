@@ -9,7 +9,7 @@ int main() {
 
     TCPServer server(SERVER_PORT);
 
-    server.start();
+    if (!server.start()) return 1;
 
     TerminalUI::print_system("[MAIN] Type 'quit' to stop the server\n");
 
