@@ -61,16 +61,24 @@ COMMAND[|PARAMETER1|PARAMETER2|...]\n
 ### Request Examples
 
 ```text
+# Implemented commands
+
+REGISTER|alice|password123
 LOGIN|alice|password123
 LOGOUT
 LIST_USERS
-CREATE_SESSION|bob
-ACCEPT_SESSION|1001
-REJECT_SESSION|1001
-END_SESSION|1001
-LIST_SESSIONS
 PING
 QUIT
+```
+
+```text
+# Reserved commands (not implemented)
+
+CREATE_SESSION|bob
+ACCEPT_SESSION|session_id
+REJECT_SESSION|session_id
+END_SESSION|session_id
+LIST_SESSIONS
 ```
 
 ## 5. Response Format
@@ -105,29 +113,34 @@ ERROR|ERROR_CODE|DESCRIPTION\n
 Examples:
 
 ```text
-ERROR|INVALID_CREDENTIALS|Login failed
-ERROR|USER_OFFLINE|Target user is offline
-ERROR|INVALID_COMMAND|Unsupported command
-ERROR|INVALID_PARAMETERS|Incorrect parameter count
+ERROR|INVALID_COMMAND
+ERROR|INVALID_PARAMETERS
+ERROR|NOT_IMPLEMENTED
 ```
 
-## 6. Heartbeat
+## 6. Heartbeat and Idle Timeout
 
 The client sends:
 
-```text
+\```text
 PING\n
-```
+\```
 
 The server responds:
 
-```text
+\```text
 OK|PONG\n
-```
+\```
 
-A valid application message received from the client resets the idle timeout.
+This is a simple request-response command.
 
-If the server does not receive a valid application message for 45 seconds, it closes the connection.
+The server also uses a 45-second idle timeout.
+
+The idle timer resets whenever the server receives data bytes from the client. The received data does not need to form a complete or valid application message.
+
+If no data is received for 45 seconds, the server closes the connection.
+
+The server does not send automatic heartbeat messages.
 
 ## 7. Connection Termination
 
@@ -163,6 +176,6 @@ An oversized frame causes the affected client connection to be closed.
 
 - TCP is a byte-stream transport; message boundaries are defined by LF.
 - The protocol does not include request IDs.
-- Sessions are logical relationships between two users, not group sessions.
-- Authentication and session state are managed by the server.
+- Authentication sessions are managed by the server and are associated with client connections.
+- Two-party logical communication sessions are planned but not implemented.
 - Passwords must never be written to application logs.
