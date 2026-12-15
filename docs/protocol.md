@@ -47,9 +47,10 @@ COMMAND[|PARAMETER1|PARAMETER2|...]\n
 
 | Command | Parameters | Description |
 |---|---:|---|
+| `REGISTER` | 2 | Register a new user account |
 | `LOGIN` | 2 | Authenticate a user |
 | `LOGOUT` | 0 | Log out the current user |
-| `LIST_USERS` | 0 | Retrieve online users |
+| `LIST_USERS` | 0 | Retrieve all registered usernames |
 | `CREATE_SESSION` | 1 | Send a session invitation |
 | `ACCEPT_SESSION` | 1 | Accept a pending session |
 | `REJECT_SESSION` | 1 | Reject a pending session |
@@ -97,9 +98,9 @@ Examples:
 
 ```text
 OK|LOGIN_SUCCESS
-OK|SESSION_CREATED|1001
 OK|PONG
 OK|LOGOUT_SUCCESS
+OK|BYE
 ```
 
 ### 5.2 Error Response
@@ -113,24 +114,24 @@ ERROR|ERROR_CODE|DESCRIPTION\n
 Examples:
 
 ```text
-ERROR|INVALID_COMMAND
-ERROR|INVALID_PARAMETERS
-ERROR|NOT_IMPLEMENTED
+ERROR|INVALID_COMMAND|Unsupported command
+ERROR|INVALID_PARAMETERS|Incorrect parameter count
+ERROR|NOT_IMPLEMENTED|Command is not implemented
 ```
 
 ## 6. Heartbeat and Idle Timeout
 
 The client sends:
 
-\```text
+```text
 PING\n
-\```
+```
 
 The server responds:
 
-\```text
+```text
 OK|PONG\n
-\```
+```
 
 This is a simple request-response command.
 
