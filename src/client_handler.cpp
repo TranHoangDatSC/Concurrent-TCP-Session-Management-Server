@@ -54,9 +54,8 @@ int ClientHandler::getClientFd() const noexcept {
 }
 
 bool ClientHandler::sendAll(const std::string& data) {
-    if (!client_fd_.valid()) {
+    if (!client_fd_.valid())
         return false;
-    }
 
     std::size_t sent = 0;
 
@@ -160,7 +159,7 @@ void ClientHandler::run() {
             // Validate pfd
             if (pfd.revents & POLLNVAL) break;
 
-            if (pfd.revents & POLLIN | POLLHUP | POLLERR) {
+            if (pfd.revents & (POLLIN | POLLHUP | POLLERR)) {
                 const ssize_t n = ::recv(
                     client_fd_.get(),
                     temp,
