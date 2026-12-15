@@ -1,12 +1,11 @@
-
 # CTSMS — System Architecture
 
-**Project Name:** Concurrent TCP Session Management Server  
-**Version:** 1.0  
-**Language:** C++17  
-**Platform:** Linux  
-**Architecture Style:** Multi-threaded Client-Server Architecture  
-**Document Status:** Initial Design
+**Project:** Concurrent TCP Session Management Server (CTSMS)
+**Document Version:** 1.1
+**Status:** Updated Implementation Design
+**Language:** C++17
+**Platform:** Linux
+**Network:** TCP/IP
 
 ---
 
@@ -16,605 +15,713 @@
 
 This document describes the software architecture of the Concurrent TCP Session Management Server (CTSMS).
 
-It defines the system components, their responsibilities, communication flow, resource ownership, concurrency model, and interactions between modules.
+It explains the main components, their responsibilities, communication flow, resource ownership, thread management, and security-related design.
 
-The architecture is intended to guide the implementation and integration activities of the development team.
+The document reflects the current implementation. Features that are planned but not implemented are clearly marked.
 
 ### 1.2 System Scope
 
-CTSMS is an educational TCP server application designed to demonstrate fundamental networking and concurrent programming concepts in C++17.
+CTSMS is a terminal-based TCP client-server application. It supports multiple clients connecting to one server at the same time.
 
-The system allows multiple terminal clients to connect to a central server, authenticate using demonstration credentials, view online users, and manage two-party logical sessions.
+The current implementation provides:
 
-The project focuses on:
+- TCP server startup and client connection handling.
+- Multiple client connections using worker threads.
+- Text-based message framing.
+- User registration and authentication.
+- Password hashing with Argon2id.
+- Listing registered usernames.
+- Connection-scoped authentication session management.
+- Authentication rate limiting by client IPv4 address.
+- A 45-second client idle timeout.
+- Safe socket ownership using RAII.
+- Server shutdown and client connection cleanup.
 
-- TCP socket programming on Linux.
-- Concurrent client handling using POSIX-compatible threads through the C++ standard library.
-- Application-level message framing over TCP.
-- User authentication and online-user management.
-- Logical session lifecycle management.
-- Resource management using RAII.
-- Thread-safe access to shared application data.
+The current implementation does not provide two-party logical communication sessions.
 
-CTSMS is a learning project. It is not intended to function as a production telecommunications platform, SIP server, IMS/CSCF component, PBX, or media server.
+The following commands are reserved but not implemented:
+
+- `CREATE_SESSION`
+- `ACCEPT_SESSION`
+- `REJECT_SESSION`
+- `END_SESSION`
+- `LIST_SESSIONS`
+
+These commands currently return a `NOT_IMPLEMENTED` response.
+
+CTSMS is an educational networking project. It is not a production telecommunications platform, SIP server, IMS/CSCF implementation, PBX, or media server.
 
 ### 1.3 Design Constraints
 
-The system follows these constraints:
+The system follows these design constraints:
 
-| Item | Constraint |
-|---|---|
-| Programming language | C++17 |
-| Operating system | Linux |
-| Network transport | TCP |
-| Maximum concurrent clients | 20 |
-| Maximum message payload | 1024 bytes, excluding LF |
-| Idle timeout | 45 seconds |
-| Client interface | Terminal-based application |
-| Server architecture | Single server, multiple clients |
-| Session type | Two-party logical session |
-| Data persistence | In-memory only |
-| Authentication | Demonstration username/password credentials |
+- The project uses C++17.
+- The server runs on Linux.
+- The application uses TCP sockets for network communication.
+- The server supports multiple clients concurrently.
+- Each connected client is handled by a separate worker thread.
+- Shared data must be protected against concurrent access.
+- Socket descriptors must have clear ownership.
+- Network messages use newline-based framing.
+- The maximum message payload is 1024 bytes, excluding the newline delimiter.
+- User and session data are stored in memory.
+- The current server uses IPv4 addresses for client connections and authentication rate limiting.
+
+### 1.4 Design Principles
+
+The architecture follows these principles:
+
+1. **Single Responsibility:** Each component has a clear responsibility.
+2. **Encapsulation:** Internal data is accessed through public methods.
+3. **RAII:** Resource lifetime is managed by C++ object lifetime.
+4. **Thread Safety:** Shared data is protected by mutexes or atomic variables.
+5. **Separation of Concerns:** Network I/O, protocol handling, authentication, and session management are separated.
+6. **Error Handling:** Network and system errors are handled without relying on successful operations.
+7. **Implementation Accuracy:** Documentation must not describe planned features as completed features.
 
 ---
 
-## 2. High-Level Architecture
+## 2. Architecture Diagram and Component Overview
 
-CTSMS follows a multi-threaded client-server architecture.
+### 2.1 High-Level Architecture
 
-The server listens for incoming TCP connections. Each accepted client is assigned a dedicated worker thread. The worker handles that client's communication, authentication, command processing, and connection lifecycle.
-
-Shared user and session information is managed by centralized components protected by mutexes.
-
-### 2.1 Architecture Diagram
+CTSMS uses a multi-client TCP server architecture.
 
 ```text
-                 +----------------------+
-                 |     Terminal User    |
-                 +----------+-----------+
-                            |
-                            v
-                 +----------------------+
-                 |      TCPClient       |
-                 |  Connect / Send /    |
-                 |  Receive / Display   |
-                 +----------+-----------+
-                            |
-                       TCP Connection
-                            |
-                            v
-+----------------------------------------------------------+
-|                         CTSMS Server                     |
-|                                                          |
-|  +----------------------+                                |
-|  |       TCPServer      |                                |
-|  | Socket / Bind /      |                                |
-|  | Listen / Accept      |                                |
-|  +----------+-----------+                                |
-|             |                                            |
-|             v                                            |
-|  +----------------------+                                |
-|  |    ClientHandler     |                                |
-|  | One worker per       |                                |
-|  | connected client     |                                |
-|  +----------+-----------+                                |
-|             |                                            |
-|             v                                            |
-|  +----------------------+                                |
-|  |    CommandParser     |                                |
-|  | Parse / Validate /   |                                |
-|  | Serialize Messages   |                                |
-|  +----------+-----------+                                |
-|             |                                            |
-|       +-----+-------------------+                        |
-|       |                         |                        |
-|       v                         v                        |
-|  +----------------+      +----------------+              |
-|  |  UserManager   |      | SessionManager  |              |
-|  | Authentication |      | Session         |              |
-|  | Online Users   |      | Lifecycle       |              |
-|  +----------------+      +----------------+              |
-|                                                          |
-|  +----------------------+                                |
-|  |       UniqueFd       |                                |
-|  | RAII Socket         |                                |
-|  | Ownership           |                                |
-|  +----------------------+                                |
-+----------------------------------------------------------+
+                         TCP CLIENTS
+                    +---------+---------+
+                    |                   |
+               +---------+         +---------+
+               | Client 1|         | Client 2|
+               +----+----+         +----+----+
+                    |                   |
+                    +---------+---------+
+                              |
+                         TCP Connection
+                              |
+                    +---------v---------+
+                    |     TCPServer     |
+                    |                   |
+                    | - Listen Socket   |
+                    | - Accept Thread   |
+                    | - Worker Threads  |
+                    | - Client Registry |
+                    +---------+---------+
+                              |
+                    +---------v---------+
+                    |   ClientHandler   |
+                    |                   |
+                    | - Receive Data    |
+                    | - Frame Messages  |
+                    | - Handle Commands|
+                    | - Send Responses  |
+                    +---------+---------+
+                              |
+                    +---------v---------+
+                    |      Protocol     |
+                    |                   |
+                    | - Parse Messages  |
+                    | - Format Responses|
+                    +---------+---------+
+                              |
+              +---------------+----------------+
+              |               |                |
+       +------v------+ +------v-------+ +------v----------------+
+       | UserManager | | SessionManager| | AuthenticationRate   |
+       |             | |              | | Limiter               |
+       +------+------+-+------+-------+ +-----------------------+
+              |               |
+       +------v------+ +------v------+
+       |PasswordHasher| | Session Data|
+       +-------------+ +-------------+
+
+       Cross-cutting utility:
+       UniqueFd — RAII ownership of file descriptors
 ```
 
-### 2.2 Component Overview
+`UniqueFd` is a resource-management utility. It is used by components that own socket file descriptors. It is not a separate message-processing stage.
 
-The system consists of the following major components:
+### 2.2 Main Components
 
-| Component | Responsibility |
+| Component | Main Responsibility |
 |---|---|
-| TCPServer | Creates the listening socket and accepts client connections |
-| ClientHandler | Handles communication and commands for one connected client |
-| TCPClient | Provides the terminal-based client application |
-| CommandParser | Parses complete protocol messages and serializes responses |
-| UserManager | Handles authentication and online-user information |
-| SessionManager | Manages two-party logical sessions |
-| UniqueFd | Provides RAII-based file descriptor ownership |
+| TCPServer | Creates the listening socket, accepts clients, manages worker threads, and coordinates shutdown. |
+| ClientHandler | Handles one connected client, receives data, extracts messages, processes commands, and sends responses. |
+| Protocol | Parses protocol messages and formats responses. |
+| TCPClient | Connects to the server and sends requests from the terminal client application. |
+| UserManager | Registers users, authenticates users, and stores registered user information. |
+| PasswordHasher | Creates and verifies Argon2id password hashes. |
+| SessionManager | Creates, finds, checks, and removes connection-scoped authentication sessions. |
+| AuthenticationRateLimiter | Tracks failed authentication attempts by client IPv4 address. |
+| UniqueFd | Owns and automatically closes one file descriptor. |
+| TerminalUI | Prints formatted terminal messages and protects shared terminal output. |
 
 ---
 
-## 3. Component Responsibilities
+## 3. Component Design
 
 ### 3.1 TCPServer
 
-**Files:**
-- `include/tcp_server.hpp`
-- `src/tcp_server.cpp`
-
-TCPServer is responsible for the server's network lifecycle.
+`TCPServer` manages the main server lifecycle.
 
 Its responsibilities include:
 
 - Creating an IPv4 TCP listening socket.
-- Binding the socket to the configured IP address and port.
+- Setting socket options such as `SO_REUSEADDR`.
+- Binding the socket to the configured port.
 - Listening for incoming connections.
-- Accepting new client connections.
-- Enforcing the maximum concurrent client limit.
-- Creating and managing ClientHandler worker threads.
-- Tracking active client file descriptors.
-- Initiating graceful server shutdown.
-- Joining all worker threads before termination.
+- Accepting new clients.
+- Creating a worker thread for each client.
+- Tracking active client connections.
+- Coordinating worker shutdown.
+- Closing server resources safely.
 
-TCPServer does not process application-level commands. Command processing belongs to ClientHandler and CommandParser.
+The server uses a maximum client limit of 20 connections.
+
+The accept loop uses `poll()` to wait for incoming connections. This allows the server to check its running state periodically.
+
+The `start()` method returns a boolean value:
+
+- `true` when the server starts successfully.
+- `false` when startup fails.
+
+The listening socket is managed through `UniqueFd`.
 
 ### 3.2 ClientHandler
 
-**Files:**
-- `include/client_handler.hpp`
-- `src/client_handler.cpp`
-
-Each accepted client connection is handled by one ClientHandler instance running in a worker thread.
+Each `ClientHandler` manages one connected client.
 
 Its responsibilities include:
 
-- Receiving bytes from the client socket.
-- Accumulating incoming bytes in a receive buffer.
-- Extracting complete protocol messages terminated by LF (`\n`).
-- Rejecting messages that exceed the maximum payload size.
-- Parsing and dispatching valid commands.
+- Owning the accepted client socket.
+- Receiving data from the client.
+- Maintaining a receive buffer.
+- Extracting complete messages using newline framing.
+- Processing multiple messages received together.
+- Handling fragmented messages received across multiple reads.
+- Validating and dispatching commands.
+- Sending responses to the client.
 - Managing the client's authentication state.
-- Sending protocol responses.
-- Handling PING/PONG heartbeat messages.
-- Monitoring client activity for idle timeout.
-- Cleaning up user and session state after disconnection.
+- Cleaning up the connection when it ends.
 
-ClientHandler must not hold UserManager or SessionManager mutexes while performing blocking socket operations.
+The handler uses `poll()` to monitor incoming client data.
+
+The idle timeout is 45 seconds. The timeout is based on the time when the server last received data from the client.
+
+Receiving data resets the idle timer. The received data does not need to contain a complete or valid message.
+
+If the timeout is reached, the handler closes the connection through its normal cleanup path.
+
+The receive buffer is preserved while waiting for more data. Therefore, a partial message is not discarded just because a `poll()` call times out.
+
+`ClientHandler` uses the `Protocol` component to parse messages and format responses.
 
 ### 3.3 TCPClient
 
-**Files:**
-- `include/tcp_client.hpp`
-- `src/tcp_client.cpp`
-- `src/client_main.cpp`
-
-TCPClient provides a simple terminal interface for users.
+`TCPClient` provides the client-side network interface.
 
 Its responsibilities include:
 
-- Connecting to the CTSMS server.
-- Reading commands from standard input.
-- Sending protocol messages to the server.
+- Creating a TCP socket.
+- Connecting to the server.
+- Sending protocol requests.
 - Receiving server responses.
-- Displaying responses to the terminal.
-- Handling server disconnection.
-- Closing the socket safely.
+- Closing the client socket safely.
 
-The client is intended for demonstration and testing. It does not implement a graphical user interface.
+The terminal client uses `TCPClient` to communicate with the server.
 
-### 3.4 CommandParser
+The client currently follows a request-response model. It sends a request and reads its response.
 
-**Files:**
-- `include/protocol.hpp`
-- `src/protocol.cpp`
+### 3.4 Protocol
 
-CommandParser handles application-level protocol parsing and response serialization.
+The `Protocol` component handles protocol message parsing and response formatting.
+
+It does not perform socket operations.
+
+The protocol uses text messages with fields separated by the `|` character.
+
+Each complete message ends with a newline character (`\n`).
+
+Example requests:
+
+```text
+PING
+REGISTER|alice|password123
+LOGIN|alice|password123
+LIST_USERS
+QUIT
+```
+
+Example responses:
+
+```text
+OK|PONG
+OK|REGISTERED
+OK|LOGIN
+OK|USER_LIST|alice,bob
+OK|BYE
+ERROR|INVALID_COMMAND
+```
+
+The maximum message payload is 1024 bytes, excluding the newline delimiter.
+
+The `ClientHandler` is responsible for receiving TCP bytes and extracting complete frames. The `Protocol` component handles the message content after a complete frame is available.
+
+### 3.5 UserManager and PasswordHasher
+
+`UserManager` manages registered user accounts.
 
 Its responsibilities include:
 
-- Parsing a complete message line.
-- Extracting the command name and parameters.
-- Validating the message structure.
-- Creating standardized success responses.
-- Creating standardized error responses.
-
-CommandParser does not perform socket operations and does not directly access UserManager or SessionManager.
-
-It receives a complete line from ClientHandler. TCP stream buffering and message extraction are handled by ClientHandler.
-
-### 3.5 UserManager
-
-**Files:**
-- `include/user_manager.hpp`
-- `src/user_manager.cpp`
-
-UserManager manages demonstration user credentials and online-user information.
-
-Its responsibilities include:
-
-- Validating usernames and passwords.
+- Validating usernames.
+- Registering new users.
 - Authenticating users.
-- Tracking authenticated online users.
-- Associating authenticated users with their client connections.
-- Removing users from the online list after disconnection.
-- Returning the current online-user list.
+- Checking whether a username exists.
+- Deleting user records.
+- Returning all registered usernames.
 
-All shared user data must be protected by a mutex.
+Usernames must contain between 1 and 32 characters. Allowed characters are:
 
-The demonstration credentials are stored in memory. This implementation is for educational purposes and must not be considered production-grade credential storage.
+- Letters (`a-z`, `A-Z`)
+- Numbers (`0-9`)
+- Underscore (`_`)
+- Hyphen (`-`)
+- Period (`.`)
 
-Passwords must never be written to application logs.
+`UserManager` protects its shared user data with a mutex.
+
+Password hashing and verification are handled by the separate `PasswordHasher` component.
+
+`PasswordHasher` uses Argon2id with the following parameters:
+
+| Parameter | Value |
+|---|---:|
+| Algorithm | Argon2id |
+| Time Cost | 3 |
+| Memory Cost | 65536 KiB |
+| Parallelism | 1 |
+| Salt Size | 16 bytes |
+| Hash Size | 32 bytes |
+
+The salt is generated using Linux `getrandom()`.
+
+Password verification is performed outside the `UserManager` mutex to avoid holding the user-data lock during an expensive hashing operation.
+
+User records are currently stored in memory. They are not saved to a persistent database or file.
+
+**Important:** `LIST_USERS` returns registered usernames, not online users. `UserManager` does not track active client connections or online status.
 
 ### 3.6 SessionManager
 
-**Files:**
-- `include/session_manager.hpp`
-- `src/session_manager.cpp`
-
-SessionManager manages two-party logical sessions between authenticated users.
+`SessionManager` currently manages connection-scoped authentication sessions.
 
 Its responsibilities include:
 
-- Creating a session between an initiator and a target user.
-- Verifying that the target user is online.
-- Allowing the target user to accept a pending session.
-- Allowing the target user to reject a pending session.
-- Allowing either participant to end an active session.
-- Listing sessions involving a specific user.
-- Terminating relevant sessions when a participant disconnects.
+- Creating authentication sessions.
+- Generating random session identifiers.
+- Finding sessions.
+- Checking whether a user has an active session.
+- Removing sessions.
+- Checking session expiration.
+- Removing expired sessions during session creation.
 
-All shared session data must be protected by a mutex.
+Session identifiers contain 32 random bytes and are represented as 64 hexadecimal characters.
 
-A session is a logical relationship between two users. It does not represent an actual media connection or voice/video communication channel.
+The default session lifetime is 30 minutes.
 
-### 3.7 UniqueFd
+The system allows only one active authentication session per user.
 
-**Files:**
-- `include/unique_fd.hpp`
+Each `ClientHandler` stores its own session identifier. The client does not provide or choose this identifier.
 
-UniqueFd is a small RAII utility that manages a Linux file descriptor.
+`SessionManager` protects its shared session data with a mutex.
 
-Its responsibilities include:
+**Important distinction:**
 
-- Taking ownership of a valid file descriptor.
-- Closing the owned descriptor when the object is destroyed.
-- Preventing accidental copying of ownership.
-- Supporting move construction and move assignment.
-- Providing safe access to the underlying descriptor.
+These authentication sessions are not two-party logical communication sessions.
 
-UniqueFd is used by network components to reduce resource leaks and clarify socket ownership.
+The two-party session commands are reserved but are not implemented in the current version. The current `SessionManager` does not implement invitation, acceptance, rejection, or communication-session listing workflows.
 
 ---
 
 ## 4. Client Connection Lifecycle
 
-The following sequence describes a typical client connection.
+The normal client connection lifecycle is:
 
-1. TCPServer creates a listening socket.
-2. TCPServer binds the socket to the configured address and port.
-3. TCPServer starts listening for incoming connections.
-4. A client connects using TCPClient.
-5. TCPServer accepts the connection.
-6. TCPServer checks whether the maximum client limit has been reached.
-7. TCPServer creates a ClientHandler and starts a worker thread.
-8. ClientHandler receives and processes protocol messages.
-9. The client authenticates using the LOGIN command.
-10. The client can execute authorized commands.
-11. ClientHandler detects a disconnection, timeout, or shutdown.
-12. UserManager removes the disconnected user from the online list.
-13. SessionManager terminates relevant pending and active sessions.
-14. The worker releases its socket resources.
-15. TCPServer joins the worker thread during shutdown or thread cleanup.
+1. `TCPServer::start()` creates the listening socket.
+2. The server binds the socket to the configured IP address and port.
+3. The server starts listening for incoming connections.
+4. The accept thread waits for new client connections.
+5. When a client connects, the server accepts the connection.
+6. The server creates a `ClientHandler` for that connection.
+7. The server starts a worker thread for the handler.
+8. The handler receives data and extracts complete protocol messages.
+9. The handler processes each command.
+10. The handler sends the appropriate response.
+11. The connection continues until the client disconnects, sends `QUIT`, an error occurs, or the idle timeout is reached.
+12. The handler removes its connection-scoped authentication session when necessary.
+13. The handler closes its owned client socket.
+14. The worker thread finishes.
+
+The registered user account remains in `UserManager` after a client disconnects.
+
+Disconnecting a client does not delete the registered account.
+
+The current implementation does not maintain an online-user list.
 
 ---
 
 ## 5. Communication Protocol
 
-### 5.1 Transport Protocol
+### 5.1 Transport
 
-CTSMS uses TCP as its transport protocol.
+CTSMS uses TCP over IPv4.
 
 TCP provides a reliable, ordered byte stream. However, TCP does not preserve application message boundaries.
 
-A single `recv()` call may return:
+Therefore, CTSMS uses newline-based message framing.
 
-- Part of a message.
-- Exactly one complete message.
-- Multiple messages in one receive operation.
+### 5.2 Message Format
 
-Therefore, ClientHandler must implement application-level message framing.
-
-### 5.2 Message Framing
-
-Each protocol message ends with a Line Feed character (`\n`).
-
-The general message format is:
+The protocol uses the following format:
 
 ```text
-COMMAND|PARAMETER_1|PARAMETER_2\n
+COMMAND|PARAMETER1|PARAMETER2\n
 ```
 
-The maximum payload size is 1024 bytes, excluding the LF terminator.
+The `|` character separates fields.
 
-ClientHandler must buffer incoming bytes and extract complete lines before passing them to CommandParser.
+The newline character (`\n`) marks the end of a complete message.
 
-An incomplete line must not be processed as a complete command.
+### 5.3 Message Size
 
-### 5.3 Response Format
+The maximum message payload is 1024 bytes, excluding the newline delimiter.
 
-Successful responses use the following format:
+Messages larger than the configured limit are rejected.
+
+### 5.4 Supported Commands
+
+The current command set includes:
+
+| Command | Authentication Required | Status |
+|---|---|---|
+| PING | No | Implemented |
+| QUIT | No | Implemented |
+| REGISTER | No | Implemented |
+| LOGIN | No | Implemented |
+| LOGOUT | No | Implemented |
+| LIST_USERS | Yes | Implemented |
+| CREATE_SESSION | Yes | Reserved / Not Implemented |
+| ACCEPT_SESSION | Yes | Reserved / Not Implemented |
+| REJECT_SESSION | Yes | Reserved / Not Implemented |
+| END_SESSION | Yes | Reserved / Not Implemented |
+| LIST_SESSIONS | Yes | Reserved / Not Implemented |
+
+### 5.5 Request and Response Flow
+
+The communication flow is:
+
+1. The client sends a request.
+2. The server receives TCP bytes.
+3. `ClientHandler` extracts a complete message.
+4. The handler processes the command.
+5. The server sends a response.
+6. The client reads the response.
+
+Example:
 
 ```text
-OK|CODE|DATA\n
+Client: PING
+Server: OK|PONG
 ```
-
-Error responses use the following format:
-
-```text
-ERROR|ERROR_CODE|DESCRIPTION\n
-```
-
-The exact command names, parameters, response codes, and examples are defined in `docs/protocol.md`.
 
 ---
 
-## 6. Logical Session Lifecycle
+## 6. Logical Communication Session Design
 
-CTSMS supports two-party logical sessions.
+This section describes the planned two-party logical communication session feature.
 
-Each session contains:
+**This feature is not implemented in the current version.**
 
-- A unique session identifier.
-- An initiator username.
-- A target username.
-- A session state.
-- Creation metadata.
+The planned design allows one authenticated user to create a logical session with another authenticated user.
 
-### 6.1 Session States
+The intended workflow is:
 
-The system defines the following states:
+1. An authenticated user requests a new session.
+2. The server checks the target user.
+3. The server creates a pending session.
+4. The target user accepts or rejects the request.
+5. An accepted session becomes active.
+6. Either participant may end the session.
+7. Users may request a list of their logical sessions.
+
+The planned states are:
 
 | State | Description |
 |---|---|
-| PENDING | A session has been created and is waiting for the target user |
-| ACTIVE | The target user has accepted the session |
-| REJECTED | The target user has rejected the session |
-| ENDED | The session has been terminated |
+| PENDING | A session request is waiting for a response. |
+| ACTIVE | Both users have accepted the session. |
+| REJECTED | The target user rejected the request. |
+| ENDED | The session has ended. |
 
-### 6.2 State Transitions
+These states describe a future feature only. They are not the current states managed by `SessionManager`.
 
-```text
-              +-----------+
-              |  PENDING  |
-              +-----+-----+
-                    |
-          +---------+---------+
-          |                   |
-          v                   v
-    +-----------+       +-----------+
-    |  ACTIVE   |       | REJECTED  |
-    +-----+-----+       +-----------+
-          |
-          v
-    +-----------+
-    |   ENDED   |
-    +-----------+
-```
-
-Valid user-driven transitions:
-
-- PENDING -> ACTIVE: The target user accepts the session.
-- PENDING -> REJECTED: The target user rejects the session.
-- ACTIVE -> ENDED: Either participant ends the session.
-
-On participant disconnection, the system performs cleanup by terminating relevant pending and active sessions.
-
-### 6.3 Session Rules
-
-- Only authenticated users can manage sessions.
-- A session must have two different participants.
-- The target user must be online when a session is created.
-- Only the target user can accept or reject a pending session.
-- Only a participant can end an active session.
-- Users can list sessions in which they participate.
-- A session cannot be accepted, rejected, or ended through an invalid state transition.
+The current implementation only manages connection-scoped authentication sessions.
 
 ---
 
-## 7. Concurrency Model
+## 7. Concurrency and Thread Safety
 
-### 7.1 Thread-per-client Model
+### 7.1 Thread-per-Client Model
 
 CTSMS uses a thread-per-client model.
 
-Each accepted client connection is assigned one worker thread.
+The main threads are:
 
-The worker thread runs the corresponding ClientHandler and manages the connection independently.
+- The main application thread.
+- The server accept thread.
+- One worker thread for each connected client.
 
-This design is suitable for the project's limited maximum of 20 concurrent clients.
+The accept thread waits for incoming connections.
+
+When a new client connects, the server creates a worker thread to handle that client.
+
+Each worker thread runs its own `ClientHandler`.
+
+This model provides a simple way to handle multiple clients concurrently.
+
+The server limits active client connections to 20.
 
 ### 7.2 Shared Data Protection
 
-UserManager and SessionManager contain data shared by multiple worker threads.
+Several components are shared between worker threads.
 
-Their internal data structures must be protected by mutexes.
+Their shared data is protected as follows:
 
-Examples include:
+| Component | Shared Data | Protection |
+|---|---|---|
+| UserManager | Registered users and password hashes | Mutex |
+| SessionManager | Authentication session records and indexes | Mutex |
+| AuthenticationRateLimiter | Failed login records by IPv4 address | Mutex |
+| TerminalUI | Terminal output | Mutex |
+| TCPServer | Running state | Atomic variable |
+| TCPServer | Active client registry and worker management | Mutex |
 
-- Online user records.
-- User-to-connection mappings.
-- Session records.
-- Session state transitions.
+Each `ClientHandler` also has its own connection state, including its socket and receive buffer.
 
-A component must acquire its mutex only while accessing or modifying its protected data.
-
-Mutexes must not be held while waiting for network data or performing blocking socket operations.
+That connection state is not shared directly with other handlers.
 
 ### 7.3 Thread Management
 
-- Worker threads must remain joinable.
-- Detached threads must not be used.
-- TCPServer is responsible for coordinating worker thread shutdown.
-- All worker threads must finish before the server process terminates.
-- Shared state must remain valid until all workers have completed.
+`TCPServer` is responsible for creating and joining worker threads.
+
+The server stores worker threads and joins them during shutdown.
+
+During shutdown, the server stops accepting new connections, shuts down active client sockets, and waits for worker threads to finish.
+
+This prevents the server from destroying shared components while worker threads may still be using them.
 
 ---
 
-## 8. Resource Ownership and RAII
+## 8. Resource Ownership
 
-CTSMS uses RAII to manage file descriptors and other resources.
+CTSMS uses `UniqueFd` to manage file descriptors.
 
-The ownership rules are:
+`UniqueFd` provides:
 
-| Resource | Owner |
-|---|---|
-| Listening socket | TCPServer |
-| Accepted client socket | ClientHandler through UniqueFd |
-| Outgoing client socket | TCPClient through UniqueFd |
-| User records | UserManager |
-| Session records | SessionManager |
-| Worker threads | TCPServer |
+- Automatic descriptor closing.
+- Disabled copy operations.
+- Move construction and move assignment.
+- Explicit descriptor access and release operations.
 
-A file descriptor must have one clear owner responsible for closing it.
+### 8.1 Socket Ownership
 
-UserManager and SessionManager do not own or close client sockets.
+| Resource | Owner | Description |
+|---|---|---|
+| Listening socket | TCPServer | The server owns the listening socket through `UniqueFd`. |
+| Accepted client socket | ClientHandler | Each handler owns its accepted socket through `UniqueFd`. |
+| Duplicated shutdown descriptor | TCPServer | The server owns a duplicated descriptor used to shut down an active client socket. |
+| Outgoing client socket | TCPClient | The client owns its connection socket through `UniqueFd`. |
 
-TCPServer may maintain a non-owning registry of active client file descriptors for connection tracking and shutdown coordination.
+### 8.2 Duplicated Client Descriptors
 
-The registry must not be treated as an additional owner of those descriptors.
+When a client connects, `TCPServer` creates a duplicated file descriptor for shutdown management.
+
+The original accepted descriptor is transferred to `ClientHandler`.
+
+The duplicated descriptor is stored in the server's active-client registry.
+
+Both descriptors refer to the same underlying socket, but they are separate file descriptor handles.
+
+This allows `TCPServer` to call `shutdown()` on the client socket during server shutdown, including while the worker thread is waiting for incoming data.
+
+The server owns and closes its duplicated descriptor. The handler owns and closes the original descriptor.
+
+### 8.3 Ownership Rules
+
+The architecture follows these rules:
+
+1. Every owned file descriptor has one clear RAII owner.
+2. File descriptor owners cannot be copied.
+3. Ownership transfer uses move operations.
+4. A component must not close a descriptor owned by another component.
+5. The server may use a duplicated descriptor for shutdown coordination, but it must manage that descriptor's lifetime separately.
 
 ---
 
 ## 9. Heartbeat and Idle Timeout
 
-CTSMS uses a heartbeat mechanism to detect inactive connections.
+### 9.1 PING/PONG
 
-### 9.1 Heartbeat
+CTSMS supports a simple `PING` command.
 
-The protocol supports:
+Example:
 
-- PING: A heartbeat request from a client.
-- PONG: A heartbeat response from the server.
+```text
+Client: PING
+Server: OK|PONG
+```
 
-The exact heartbeat behavior is defined in `docs/protocol.md`.
+This is a normal request-response command.
+
+The current implementation does not include:
+
+- Automatic periodic client heartbeats.
+- Server-pushed heartbeat messages.
+- A missed-heartbeat counter.
+- A separate heartbeat monitoring protocol.
 
 ### 9.2 Idle Timeout
 
-A client connection is subject to a 45-second idle timeout.
+The server uses a 45-second idle timeout for each client connection.
 
-ClientHandler tracks the last valid client activity using `std::chrono::steady_clock`.
+`ClientHandler` uses:
 
-When the idle timeout is exceeded, the connection is terminated and the normal disconnection cleanup procedure is executed.
+- `poll()` to wait for incoming socket events.
+- `std::chrono::steady_clock` to measure elapsed time.
 
-The implementation must ensure that timeout monitoring does not permanently block the worker thread inside a socket receive operation.
+The idle timer is reset whenever the server receives data bytes from the client.
+
+The timeout does not depend on whether the received bytes form a complete or valid protocol message.
+
+When the idle timeout is reached, the handler exits its receive loop and performs normal connection cleanup.
+
+The receive buffer is kept while waiting for more data. A partial message is not removed just because a `poll()` call reaches its timeout.
+
+The idle timeout monitors incoming data activity. It does not provide a timeout for every possible blocking operation, such as a blocked response send.
 
 ---
 
 ## 10. Graceful Shutdown
 
-The server must shut down in a controlled manner.
+The server provides a controlled shutdown process.
 
-The shutdown procedure should:
+The shutdown process includes:
 
-1. Stop accepting new connections.
-2. Exit the accept loop.
-3. Stop or wake active client handlers.
-4. Call `shutdown()` on active client sockets when necessary to interrupt blocking I/O.
-5. Allow worker threads to perform their cleanup.
-6. Join all worker threads.
-7. Release the listening socket.
-8. Terminate the server process.
+1. Set the server running state to false.
+2. Stop accepting new client connections.
+3. Close or release the listening socket through its RAII owner.
+4. Join the accept thread.
+5. Shut down active client sockets using the duplicated descriptors.
+6. Allow worker threads to leave their receive loops.
+7. Join worker threads.
+8. Clear the active client registry.
+9. Release remaining server resources.
 
-The server must not close a client socket from multiple owners.
+`UniqueFd` helps ensure that owned file descriptors are closed when their owners are destroyed or reset.
 
-The ClientHandler remains responsible for releasing its accepted socket through UniqueFd.
+The shutdown process is designed to prevent worker threads from accessing shared server components after those components are destroyed.
 
 ---
 
 ## 11. Error Handling and Logging
 
-The system must handle common network and application errors, including:
+CTSMS handles errors from network operations and internal components.
+
+Examples include:
 
 - Socket creation failure.
-- Bind or listen failure.
-- Connection failure.
-- Client disconnection.
+- Socket option failure.
+- Bind failure.
+- Listen failure.
+- Accept failure.
+- Receive failure.
+- Send failure.
 - Invalid protocol messages.
-- Messages exceeding the maximum payload size.
+- Invalid command parameters.
 - Authentication failure.
-- Unauthorized commands.
-- Invalid session operations.
+- Duplicate username registration.
+- Rate-limited authentication attempts.
+- Client disconnection.
 - Idle timeout.
-- Server shutdown.
 
-Logs should provide concise information about server startup, connections, disconnections, errors, and shutdown.
+The server uses terminal logging to display important events.
 
-Passwords and other sensitive authentication data must never be logged.
+`TerminalUI` provides formatted messages and protects terminal output with a mutex.
 
-A dedicated Logger class is not required for this educational project. Standard error output or a small logging helper is sufficient.
+System calls that may be interrupted are handled where required.
+
+Network errors are handled without assuming that every send or receive operation completes all requested bytes.
+
+The server also uses `MSG_NOSIGNAL` when sending data to avoid process termination from a broken pipe signal.
 
 ---
 
 ## 12. Functional Requirement Mapping
 
-The following table maps the main functional requirements to their responsible components.
+The following table describes the implementation status of the main functional requirements.
 
-| Requirement | Responsible Component |
-|---|---|
-| FR-001: Server startup | TCPServer |
-| FR-002: Accept client connections | TCPServer |
-| FR-003: Client connection | TCPClient |
-| FR-004: Message framing | ClientHandler |
-| FR-005: Message size validation | ClientHandler |
-| FR-006: User authentication | UserManager |
-| FR-007: Command authorization | ClientHandler |
-| FR-008: Online user list | UserManager |
-| FR-009: Create session | SessionManager |
-| FR-010: Accept session | SessionManager |
-| FR-011: Reject session | SessionManager |
-| FR-012: End session | SessionManager |
-| FR-013: List sessions | SessionManager |
-| FR-014: Heartbeat | ClientHandler |
-| FR-015: Idle timeout | ClientHandler |
-| FR-016: Disconnection cleanup | ClientHandler, UserManager, SessionManager |
-| FR-017: Graceful shutdown | TCPServer |
-| FR-018: Error handling | All relevant components |
+| Requirement | Description | Current Status |
+|---|---|---|
+| FR-001 | Start the TCP server | Implemented |
+| FR-002 | Accept client connections | Implemented |
+| FR-003 | Handle multiple clients | Implemented |
+| FR-004 | Extract messages using newline framing | Implemented |
+| FR-005 | Enforce maximum message size | Implemented |
+| FR-006 | Register and authenticate users | Implemented |
+| FR-007 | Authorize protected commands | Implemented |
+| FR-008 | List online users | Partially implemented: `LIST_USERS` returns registered usernames, not online users |
+| FR-009 | Create a two-party logical session | Not implemented |
+| FR-010 | Accept a logical session | Not implemented |
+| FR-011 | Reject a logical session | Not implemented |
+| FR-012 | End a logical session | Not implemented |
+| FR-013 | List logical sessions | Not implemented |
+| FR-014 | Heartbeat mechanism | Partially implemented: simple PING/PONG only |
+| FR-015 | Disconnect idle clients | Implemented: 45-second idle timeout |
+| FR-016 | Clean up disconnected clients | Partially implemented: connection-scoped authentication session and socket cleanup are implemented; online-user and two-party session cleanup are not applicable yet |
+| FR-017 | Graceful server shutdown | Implemented |
+| FR-018 | Handle network and protocol errors | Implemented for the current command and network paths |
+
+A status of "Implemented" means that the described behaviour exists in the current code. It does not mean that every possible production requirement has been satisfied.
 
 ---
 
 ## 13. Project Directory Structure
 
+The following structure describes the main project files.
+
 ```text
-CTSMS/
+Concurrent-TCP-Session-Management-Server/
 |
-|-- .vscode/
-|   |-- extensions.json
-|   |-- settings.json
-|
-|-- docs/
-|   |-- architecture.md
-|   |-- interface-contract.md
-|   |-- protocol.md
-|   |-- test-plan.md
+|-- CMakeLists.txt
 |
 |-- include/
+|   |-- authentication_rate_limiter.hpp
 |   |-- client_handler.hpp
+|   |-- password_hasher.hpp
 |   |-- protocol.hpp
 |   |-- session_manager.hpp
 |   |-- tcp_client.hpp
 |   |-- tcp_server.hpp
+|   |-- terminal_ui.hpp
 |   |-- unique_fd.hpp
 |   |-- user_manager.hpp
 |
 |-- src/
+|   |-- authentication_rate_limiter.cpp
 |   |-- client_handler.cpp
 |   |-- client_main.cpp
 |   |-- main.cpp
+|   |-- password_hasher.cpp
 |   |-- protocol.cpp
 |   |-- session_manager.cpp
 |   |-- tcp_client.cpp
@@ -622,38 +729,108 @@ CTSMS/
 |   |-- user_manager.cpp
 |
 |-- tests/
+|   |-- authentication_rate_limiter_tests.cpp
+|   |-- client_handler_tests.cpp
+|   |-- password_hasher_tests.cpp
 |   |-- protocol_tests.cpp
 |   |-- session_manager_tests.cpp
+|   |-- user_manager_tests.cpp
 |
-|-- CMakeLists.txt
+|-- docs/
+|   |-- architecture.md
+|   |-- interface-contract.md
+|   |-- protocol.md
+|   |-- test-plan.md
+|
+|-- build/
+|
 |-- README.md
 ```
+
+The `include/` directory contains header files.
+
+The `src/` directory contains implementation files and application entry points.
+
+The `tests/` directory contains automated test files.
+
+The `docs/` directory contains project documentation.
+
+The `build/` directory contains generated build files and executable programs. It is not source code.
 
 ---
 
 ## 14. Future Improvements
 
-The following features are outside the initial project scope:
+The following improvements are outside the current implementation scope.
 
-- Persistent user and session storage.
-- TLS encryption.
-- Production-grade password hashing and credential management.
-- SIP or IMS protocol integration.
-- Real-time audio or video communication.
-- Event-driven networking using epoll.
-- A graphical user interface.
-- Distributed server deployment.
+### 14.1 Persistent Storage
 
-These features may be considered in future versions but must not delay the implementation of the current SRS requirements.
+Store user accounts and session data in a database or another persistent storage system.
+
+This would prevent all user data from being lost when the server restarts.
+
+### 14.2 Two-Party Logical Sessions
+
+Implement the planned session workflow, including:
+
+- Session creation.
+- Session invitations.
+- Accept and reject operations.
+- Session termination.
+- Session listing.
+- Participant authorization.
+
+### 14.3 Secure Network Communication
+
+Add TLS to protect credentials and protocol messages while they travel over the network.
+
+### 14.4 Authentication and Rate-Limit Improvements
+
+Improve authentication protection with:
+
+- Persistent rate-limit state.
+- Better handling of many unique client addresses.
+- More complete denial-of-service protection.
+- Additional operational monitoring.
+
+The current rate limiter is an in-memory IPv4-based mechanism. It is not a complete denial-of-service protection system.
+
+### 14.5 Scalability
+
+Evaluate an event-driven network model such as `epoll()` if the server needs to support a much larger number of concurrent connections.
+
+### 14.6 Production Deployment
+
+Add deployment configuration, structured logging, monitoring, backup, and operational security controls.
+
+### 14.7 Telecommunications Integration
+
+Explore concepts related to SIP, IMS, and communication-session management.
+
+These improvements would require additional design, implementation, and testing.
 
 ---
 
 ## 15. Conclusion
 
-CTSMS is designed as a small, modular, multi-threaded TCP client-server application.
+CTSMS uses a modular C++17 TCP client-server architecture.
 
-The architecture separates network communication, protocol processing, user management, and session management.
+The current implementation demonstrates:
 
-RAII, clear resource ownership, mutex-protected shared state, and joinable worker threads are used to improve reliability and maintainability.
+- Linux TCP socket programming.
+- Concurrent client handling.
+- Newline-based protocol framing.
+- RAII-based socket ownership.
+- User registration and authentication.
+- Argon2id password hashing.
+- Connection-scoped authentication session management.
+- Authentication rate limiting.
+- Idle connection timeout.
+- Thread synchronization.
+- Controlled server shutdown.
 
-The implementation should follow this architecture while keeping the project scope aligned with the Software Requirements Specification.
+The architecture separates network communication, protocol processing, account management, password hashing, and authentication session management.
+
+The current implementation does not yet provide two-party logical communication sessions, persistent storage, or TLS.
+
+This document describes the current implementation and identifies planned features separately to keep the architecture accurate.
