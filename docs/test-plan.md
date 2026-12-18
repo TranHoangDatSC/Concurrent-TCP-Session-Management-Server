@@ -1338,54 +1338,54 @@ Allowed statuses:
 
 | ID | Test Name | Status | Notes |
 |---|---|---|---|
-| AUTO-01 | Clean build | NOT TESTED | |
-| AUTO-02 | All automated suites | NOT TESTED | |
-| AUTH-01 | Register new user | NOT TESTED | |
-| AUTH-02 | Duplicate username | NOT TESTED | |
-| AUTH-03 | Username boundaries | NOT TESTED | |
-| AUTH-04 | Password boundaries | NOT TESTED | |
-| AUTH-05 | Correct login | NOT TESTED | |
-| AUTH-06 | Wrong password | NOT TESTED | |
-| AUTH-07 | Unknown username | NOT TESTED | |
-| AUTH-08 | Login twice on same connection | NOT TESTED | |
-| AUTH-09 | Logout | NOT TESTED | |
-| AUTH-10 | Disconnect without logout | NOT TESTED | |
-| AUTH-11 | Protected command before/after login | NOT TESTED | |
-| AUTH-12 | Public commands | NOT TESTED | |
-| AUTH-13 | Hidden password input | NOT TESTED | |
-| AUTH-14 | Inline credential format | NOT TESTED | |
-| RATE-01 | Four failures below threshold | NOT TESTED | |
-| RATE-02 | Fifth failure and subsequent block | NOT TESTED | |
-| RATE-03 | Shared block across connections | NOT TESTED | |
-| RATE-04 | Successful login clears failures | NOT TESTED | |
-| RATE-05 | Block expiration | NOT TESTED | |
-| RATE-06 | Different IP isolation | NOT TESTED | |
-| RATE-07 | Malformed login behavior | NOT TESTED | |
-| RATE-08 | Restart resets in-memory limiter | NOT TESTED | |
-| MULTI-01 | Two simultaneous clients | NOT TESTED | |
-| MULTI-02 | Independent users/sessions | NOT TESTED | |
-| MULTI-03 | Same account on two connections | NOT TESTED | |
-| MULTI-04 | Disconnect one client | NOT TESTED | |
-| MULTI-05 | QUIT one client | NOT TESTED | |
-| MULTI-06 | Reconnect after disconnect | NOT TESTED | |
-| MULTI-07 | Maximum client count | NOT TESTED | |
-| PROTO-01 | PING | NOT TESTED | |
-| PROTO-02 | Unknown command | NOT TESTED | |
-| PROTO-03 | Empty line | NOT TESTED | |
-| PROTO-04 | Wrong parameter count | NOT TESTED | |
-| PROTO-05 | Empty parameters | NOT TESTED | |
-| PROTO-06 | Delimiter injection | NOT TESTED | |
-| PROTO-07 | Control characters | NOT TESTED | |
-| PROTO-08 | Fragmented frame | NOT TESTED | |
-| PROTO-09 | Multiple frames in one write | NOT TESTED | |
-| PROTO-10 | Frame-size boundary | NOT TESTED | |
-| PROTO-11 | Oversized frame recovery | NOT TESTED | |
-| PROTO-12 | Disconnect during response | NOT TESTED | |
-| SERVER-01 | Port already occupied | NOT TESTED | |
-| SERVER-02 | Shutdown with idle clients | NOT TESTED | |
-| SERVER-03 | Shutdown during activity | NOT TESTED | |
-| SERVER-04 | Restart after shutdown | NOT TESTED | |
-| SERVER-05 | Repeated connect/disconnect | NOT TESTED | |
+| AUTO-01 | Clean build | PASS | CMake configured and all targets built successfully under WSL Ubuntu with GCC 15.2.0. |
+| AUTO-02 | All automated suites | PASS | CTest ran all six suites: 6/6 passed, 0 failed. |
+| AUTH-01 | Register new user | PASS | Live server returned `OK\|REGISTERED\|e2e_audit`. |
+| AUTH-02 | Duplicate username | PASS | Live duplicate registration returned `ERROR\|REGISTRATION_FAILED\|Unable to register this account`; the rerun did not overwrite the account. |
+| AUTH-03 | Username boundaries | NOT TESTED | Automated suite behavior was reviewed, but the complete live boundary matrix was not executed. |
+| AUTH-04 | Password boundaries | PASS | Live 1,000-character password boundary script registered a 1021-byte request successfully. The documented over-library-length edge was not exercised live. |
+| AUTH-05 | Correct login | PASS | Live login returned `OK\|LOGIN_SUCCESS\|e2e_audit`. |
+| AUTH-06 | Wrong password | PASS | Live and rate-limit scripts returned `ERROR\|INVALID_CREDENTIALS\|Invalid username or password`. |
+| AUTH-07 | Unknown username | NOT TESTED | Generic login behavior was verified from source and incorrect-password runs, but no live nonexistent-username run was recorded. |
+| AUTH-08 | Login twice on same connection | PASS | Live second login returned `ERROR\|ALREADY_AUTHENTICATED\|This connection already has an active session`. |
+| AUTH-09 | Logout | PASS | Live logout returned `OK\|LOGOUT_SUCCESS`; subsequent `LIST_USERS` required authentication and `PING` still worked. |
+| AUTH-10 | Disconnect without logout | NOT TESTED | No live abrupt-disconnect cleanup scenario was recorded. |
+| AUTH-11 | Protected command before/after login | PASS | Live `LIST_USERS` returned authentication-required before login and `OK\|USER_LIST\|e2e_audit` after login. |
+| AUTH-12 | Public commands | PASS | Live `PING` returned `OK\|PONG`; live `QUIT` returned `OK\|BYE`. |
+| AUTH-13 | Hidden password input | NOT TESTED | Hidden terminal input was reviewed in `ctsms_client`, but not exercised interactively. |
+| AUTH-14 | Inline credential format | NOT TESTED | The interactive parser clearly rejects inline register/login forms, but no interactive live run was recorded. |
+| RATE-01 | Four failures below threshold | PASS | Live threshold scenario: all four initial failures returned `INVALID_CREDENTIALS`. |
+| RATE-02 | Fifth failure and subsequent block | PASS | The live fifth failure returned `INVALID_CREDENTIALS`; attempt six returned `RATE_LIMITED`. |
+| RATE-03 | Shared block across connections | PASS | Live scenario used separate socket connections and blocked the third connection after 3 + 2 failures. |
+| RATE-04 | Successful login clears failures | PASS | Live reset scenario cleared four failures after a valid login, then enforced the block after five new failures. |
+| RATE-05 | Block expiration | NOT TESTED | Production 15-minute block duration was not waited out; only deterministic unit coverage was reviewed. |
+| RATE-06 | Different IP isolation | NOT TESTED | Required genuine second source IPv4 setup was unavailable. |
+| RATE-07 | Malformed login behavior | PASS | Live malformed requests were rejected without failures being counted; five valid-format credential failures then triggered the block. |
+| RATE-08 | Restart resets in-memory limiter | PASS | State was observed resetting across fresh server restarts, with an initially unblocked IP after restart. |
+| MULTI-01 | Two simultaneous clients | PASS | Live maximum-client run held 20 sockets concurrently and 20/20 PING requests returned `OK\|PONG`. |
+| MULTI-02 | Independent users/sessions | NOT TESTED | No two-user live session-isolation run was recorded. |
+| MULTI-03 | Same account on two connections | NOT TESTED | Second-login guard passed on the same connection, but no two-connection same-account test was run. |
+| MULTI-04 | Disconnect one client | NOT TESTED | No live two-client disconnect scenario was recorded. |
+| MULTI-05 | QUIT one client | NOT TESTED | Live `QUIT` passed, but simultaneous two-client behavior was not recorded. |
+| MULTI-06 | Reconnect after disconnect | NOT TESTED | No live login/reconnect cleanup scenario was recorded. |
+| MULTI-07 | Maximum client count | PASS | Live test kept 20 PING sockets open; the 21st connection was reset and 20/20 original sockets remained responsive. |
+| PROTO-01 | PING | PASS | Live response was `OK\|PONG`. |
+| PROTO-02 | Unknown command | PASS | Live response was `ERROR\|INVALID_COMMAND\|Unsupported command` and the connection remained usable. |
+| PROTO-03 | Empty line | PASS | Live empty frame returned `ERROR\|INVALID_REQUEST\|Malformed request` and the connection remained usable. |
+| PROTO-04 | Wrong parameter count | PASS | Live `PING\|extra` returned `ERROR\|INVALID_PARAMETERS\|Incorrect number of parameters`. |
+| PROTO-05 | Empty parameters | PASS | Live `LOGIN\|\|` returned `ERROR\|INVALID_CREDENTIAL_FORMAT\|Invalid credential format`. |
+| PROTO-06 | Delimiter injection | PASS | Live extra delimiter forms were rejected as invalid parameter counts or credential format. |
+| PROTO-07 | Control characters | NOT TESTED | No live tab/control-character matrix was executed. |
+| PROTO-08 | Fragmented frame | PASS | `ClientHandlerTests` passed the split `PI` / `NG\n` case. |
+| PROTO-09 | Multiple frames in one write | PASS | `ClientHandlerTests` passed two PING frames in one write. |
+| PROTO-10 | Frame-size boundary | PASS | Live 1023- and 1024-byte payloads were parsed/rejected as unknown commands; 1025 bytes returned `ERR_FRAME_TOO_LARGE` and closed the connection. |
+| PROTO-11 | Oversized frame recovery | PASS | The 1025-byte frame closed the affected connection; subsequent 30-cycle PING smoke test reached a responsive server. |
+| PROTO-12 | Disconnect during response | NOT TESTED | No live send-and-abrupt-close scenario was recorded. |
+| SERVER-01 | Port already occupied | PASS | A second server returned `bind(): Address already in use`; no unrelated process was stopped. |
+| SERVER-02 | Shutdown with idle clients | NOT TESTED | No live idle-client shutdown scenario was recorded. |
+| SERVER-03 | Shutdown during activity | NOT TESTED | No live active-client shutdown scenario was recorded. |
+| SERVER-04 | Restart after shutdown | PASS | The server stopped cleanly through its `quit` command, port 8080 was released, and the server was restarted successfully. |
+| SERVER-05 | Repeated connect/disconnect | PASS | Live smoke test completed 30/30 PING connection cycles. |
 
 ### 13.1 Final acceptance criteria
 
