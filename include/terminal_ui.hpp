@@ -55,4 +55,12 @@ namespace TerminalUI {
         detail::print_tagged(Color::SESSION, "SESSION", message);
     }
 
+    inline void print_prompt(std::string_view message) {
+        std::lock_guard<std::mutex> lock(detail::console_mutex());
+        std::cout << Color::BOLD << Color::SYSTEM
+            << "[INPUT]"
+            << Color::RESET << " "
+            << message << std::flush;
+    }
+
 } // namespace TerminalUI

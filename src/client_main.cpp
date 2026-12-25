@@ -48,13 +48,13 @@ public:
 };
 
 bool readHiddenPassword(std::string& password) {
-    TerminalUI::print_system("Password: ");
-    std::cout << std::flush;
+    TerminalUI::print_prompt("Password: ");
 
     TerminalEchoGuard echo_guard;
 
     if (!echo_guard.isActive()) {
-        std::cerr << "\nUnable to disable terminal echo.\n";
+        std::cout << '\n';
+        TerminalUI::print_error("Unable to disable terminal echo.");
         return false;
     }
 
@@ -77,31 +77,36 @@ int main() {
     const std::string result = client.connectToServer(server_ip, server_port);
 
     if (!client.isConnected()) {
-        std::cerr << result << '\n';
+        TerminalUI::print_error(result);
         return 1;
     }
 
-    std::cout << result << '\n';
+    TerminalUI::print_success(result);
 
     // Display and parse a raw server response
     auto printResponse = [](const std::string& raw_response) {
         const auto response = Protocol::parseResponse(raw_response);
 
         if (!response.has_value()) {
-            std::cerr << "Invalid response format: " << raw_response << '\n';
+            TerminalUI::print_error("Invalid response format: " + raw_response);
             return;
         }
 
-        std::cout << (response->ok ? "OK" : "ERROR") << " | " << response->code;
+        std::string formatted = response->code;
+        if (!response->payload.empty()) {
+            formatted += " | " + response->payload;
+        }
 
-        if (!response->payload.empty()) std::cout << " | " << response->payload;
-
-        std::cout << '\n';
+        if (response->ok) {
+            TerminalUI::print_success(formatted);
+        } else {
+            TerminalUI::print_error(formatted);
+        }
         };
 
     while (true) {
         std::string request;
-        std::cout << "Enter request (or 'exit' to quit): ";
+        TerminalUI::print_prompt("Enter request (or 'exit' to quit): ");
 
         if (!std::getline(std::cin, request)) break;
 
@@ -118,7 +123,7 @@ int main() {
             std::string username;
             std::string password;
 
-            std::cout << "Username: ";
+            TerminalUI::print_prompt("Username: ");
             if (!std::getline(std::cin, username)) break;
             if (!readHiddenPassword(password)) break;
 
@@ -127,8 +132,8 @@ int main() {
 
         else if (request.rfind("REGISTER|", 0) == 0 ||
             request.rfind("LOGIN|", 0) == 0) {
-            std::cerr << "Please enter REGISTER or LOGIN without parameters "
-                "to use hidden password input.\n";
+            TerminalUI::print_warning("Please enter REGISTER or LOGIN without parameters "
+                "to use hidden password input.");
             continue;
         }
 
@@ -137,7 +142,7 @@ int main() {
             printResponse(*response);
 
         else {
-            std::cerr << "Failed to receive a response \n";
+            TerminalUI::print_error("Failed to receive a response.");
             if (!client.isConnected())
                 break;
         }

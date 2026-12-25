@@ -28,7 +28,7 @@ TCPServer::~TCPServer() noexcept {
 
 bool TCPServer::start() {
     if (running_.load() || accept_thread_.joinable()) {
-        std::cerr << "[ERROR] Server is already running or not fully stopped\n";
+        TerminalUI::print_error("Server is already running or not fully stopped");
         return false;
     }
 
@@ -36,8 +36,7 @@ bool TCPServer::start() {
     // (AF_INET = IPv4, SOCK_STREAM = TCP)
     UniqueFd server_fd(::socket(AF_INET, SOCK_STREAM, 0));
     if (!server_fd.valid()) {
-        std::cerr << "[ERROR] socket(): "
-            << std::strerror(errno) << '\n';
+        TerminalUI::print_error(std::string("socket(): ") + std::strerror(errno));
         return false;
     }
 
@@ -51,8 +50,7 @@ bool TCPServer::start() {
         &reuse,
         sizeof(reuse)
     ) < 0) {
-        std::cerr << "[ERROR] setsockopt(): "
-            << std::strerror(errno) << '\n';
+        TerminalUI::print_error(std::string("setsockopt(): ") + std::strerror(errno));
         return false;
     }
 
@@ -69,8 +67,7 @@ bool TCPServer::start() {
         reinterpret_cast<sockaddr*>(&server_address),
         sizeof(server_address)
     ) < 0) {
-        std::cerr << "[ERROR] bind(): "
-            << std::strerror(errno) << '\n';
+        TerminalUI::print_error(std::string("bind(): ") + std::strerror(errno));
         return false;
     }
 
@@ -79,8 +76,7 @@ bool TCPServer::start() {
         server_fd.get(),
         SOMAXCONN        // Max pending connections queue size allow by OS
     ) < 0) {
-        std::cerr << "[ERROR] listen(): "
-            << std::strerror(errno) << '\n';
+        TerminalUI::print_error(std::string("listen(): ") + std::strerror(errno));
         return false;
     }
 
@@ -100,13 +96,11 @@ bool TCPServer::start() {
         running_.store(false);
         listen_fd_.reset();
 
-        std::cerr << "[ERROR] Cannot start accept thread: "
-            << e.what() << '\n';
+        TerminalUI::print_error(std::string("Cannot start accept thread: ") + e.what());
         return false;
     }
 
-    std::cout << "[SERVER] Listening on port "
-        << port_ << '\n';
+    TerminalUI::print_system("Listening on port " + std::to_string(port_));
 
     return true;
 }
@@ -130,8 +124,7 @@ void TCPServer::acceptLoop() {
         if (poll_result < 0) {
             if (errno == EINTR) continue;
 
-            std::cerr << "[ERROR] poll(): "
-                << std::strerror(errno) << '\n';
+            TerminalUI::print_error(std::string("poll(): ") + std::strerror(errno));
             break; // If an error actually occurs -> Exit the loop
         }
 
@@ -143,7 +136,7 @@ void TCPServer::acceptLoop() {
             POLLERR            // Socket error condition
             | POLLHUP          // Hang-up / disconnected
             | POLLNVAL)) {     // Invalid fd (not open)
-            std::cerr << "[ERROR] Listening socket is no longer available\n";
+            TerminalUI::print_error("Listening socket is no longer available");
             break;
         }
 
@@ -164,8 +157,7 @@ void TCPServer::acceptLoop() {
 
             if (!running_.load()) break;
 
-            std::cerr << "[ERROR] accept(): "
-                << std::strerror(errno) << '\n';
+            TerminalUI::print_error(std::string("accept(): ") + std::strerror(errno));
 
             continue;
         }
@@ -182,8 +174,7 @@ void TCPServer::acceptLoop() {
             client_ip_buffer,
             sizeof(client_ip_buffer)
         ) == nullptr) {
-            std::cerr << "[ERROR] inet_ntop(): "
-                << std::strerror(errno) << "\n";
+            TerminalUI::print_error(std::string("inet_ntop(): ") + std::strerror(errno));
             continue;
         }
 
@@ -194,7 +185,7 @@ void TCPServer::acceptLoop() {
             std::lock_guard<std::mutex> lock(clients_mutex_);
 
             if (active_clients_.size() >= MAX_CLIENTS) {
-                std::cerr << "[SERVER] Maximum client limit reached\n";
+                TerminalUI::print_warning("Maximum client limit reached");
                 continue;
             }
         }
@@ -203,8 +194,7 @@ void TCPServer::acceptLoop() {
         int shutdown_raw_fd = ::dup(client_fd.get());
 
         if (shutdown_raw_fd < 0) {
-            std::cerr << "[ERROR] dup(): "
-                << strerror(errno) << '\n';
+            TerminalUI::print_error(std::string("dup(): ") + std::strerror(errno));
             continue;
         }
 
@@ -217,7 +207,7 @@ void TCPServer::acceptLoop() {
                 std::lock_guard<std::mutex> lock(clients_mutex_);
 
                 if (active_clients_.size() >= MAX_CLIENTS) {
-                    std::cerr << "[SERVER] Maximum client limit reached\n";
+                    TerminalUI::print_warning("Maximum client limit reached");
                     continue;
                 }
 
@@ -244,22 +234,17 @@ void TCPServer::acceptLoop() {
                             client_ip
                         );
 
-                        std::cout << "[SERVER] Client "
-                            << client_id << " connected\n";
+                        TerminalUI::print_session("Client " + std::to_string(client_id) + " connected");
 
                         handler.run();
 
-                        std::cout << "[SERVER] Client "
-                            << client_id << " disconnected\n";
+                        TerminalUI::print_session("Client " + std::to_string(client_id) + " disconnected");
                     }
                     catch (const std::exception& e) {
-                        std::cerr
-                            << "[ERROR] Client worker exception: "
-                            << e.what() << '\n';
+                        TerminalUI::print_error(std::string("Client worker exception: ") + e.what());
                     }
                     catch (...) {
-                        std::cerr
-                            << "[ERROR] Unknown client worker exception\n";
+                        TerminalUI::print_error("Unknown client worker exception");
                     }
 
                     removeClient(client_id);
@@ -269,13 +254,12 @@ void TCPServer::acceptLoop() {
 
         catch (const std::exception& e) {
             removeClient(client_id);
-            std::cerr << "[ERROR] Cannot create client worker: "
-                << e.what() << '\n';
+            TerminalUI::print_error(std::string("Cannot create client worker: ") + e.what());
         }
     }
 
     running_.store(false);
-    std::cout << "[SERVER] Accept loop stopped\n";
+    TerminalUI::print_system("Accept loop stopped");
 }
 
 void TCPServer::removeClient(std::size_t client_id) noexcept {

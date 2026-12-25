@@ -11,13 +11,13 @@ int main() {
 
     if (!server.start()) return 1;
 
-    TerminalUI::print_system("[MAIN] Type 'quit' to stop the server\n");
+    TerminalUI::print_system("Type 'quit' to stop the server");
 
     std::string command;
 
     while (std::getline(std::cin, command)) {
         if (command == "quit") break;
-        TerminalUI::print_system("[MAIN] Type 'quit' to stop the server\n");
+        TerminalUI::print_system("Type 'quit' to stop the server");
     }
 
     server.stop();
