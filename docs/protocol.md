@@ -103,6 +103,14 @@ OK|LOGOUT_SUCCESS
 OK|BYE
 ```
 
+`LIST_USERS` returns usernames separated by commas:
+
+```text
+OK|USER_LIST|alice,bob
+```
+
+If the user list would exceed the 1024-byte frame limit, `LIST_USERS` returns as many usernames as fit, followed by `|MORE`. Pagination is not supported.
+
 ### 5.2 Error Response
 
 General syntax:
