@@ -11,6 +11,8 @@
 #include <unistd.h>
 
 #include <cstddef>
+#include <algorithm>
+#include <iostream>
 #include <string>
 #include <thread>
 #include <cerrno>
@@ -385,6 +387,116 @@ void testAuthenticationRateLimit() {
     connection.stop();
 }
 
+// Test 8: LIST_USERS must fit the protocol frame limit and mark truncation.
+void testListUsersResponseLimit() {
+    TestConnection connection;
+    const std::string password = "StrongPassword123!";
+    bool all_registered = true;
+
+    for (std::size_t i = 0; i < 31; ++i) {
+        std::string suffix(27, '0');
+        const std::string digits = std::to_string(i);
+        suffix.replace(suffix.size() - digits.size(), digits.size(), digits);
+        const std::string username = "user_" + suffix;
+
+        all_registered =
+            connection.user_manager.registerUser(username, password) &&
+            all_registered;
+    }
+
+    if (!all_registered) {
+        check(false, "Register users for LIST_USERS limit test");
+        return;
+    }
+
+    if (!connection.start()) {
+        check(false, "Start ClientHandler for LIST_USERS limit test");
+        return;
+    }
+
+    std::string login_suffix(27, '0');
+    const std::string login_digits = "0";
+    login_suffix.replace(
+        login_suffix.size() - login_digits.size(),
+        login_digits.size(),
+        login_digits
+    );
+    const std::string login_username = "user_" + login_suffix;
+
+    const bool login_sent = connection.sendData(
+        "LOGIN|" + login_username + "|" + password + "\n"
+    );
+
+    std::string response;
+    const bool login_received = connection.receiveLine(response);
+
+    check(
+        login_sent && login_received &&
+            response == "OK|LOGIN_SUCCESS|" + login_username,
+        "Login for LIST_USERS limit test"
+    );
+
+    if (!login_sent || !login_received ||
+        response != "OK|LOGIN_SUCCESS|" + login_username) {
+        connection.stop();
+        return;
+    }
+
+    const bool list_sent = connection.sendData("LIST_USERS\n");
+    const bool list_received = connection.receiveLine(response);
+
+    check(list_sent && list_received, "Send LIST_USERS request");
+
+    if (!list_sent || !list_received) {
+        connection.stop();
+        return;
+    }
+
+    const std::string prefix = "OK|USER_LIST|";
+    const std::string marker = "|MORE";
+
+    check(response.size() <= MAX_MESSAGE_SIZE,
+        "LIST_USERS response fits protocol frame limit");
+    check(response.compare(0, prefix.size(), prefix) == 0,
+        "LIST_USERS uses USER_LIST response");
+    check(response.size() >= prefix.size() + marker.size() &&
+            response.compare(
+                response.size() - marker.size(),
+                marker.size(),
+                marker
+            ) == 0,
+        "LIST_USERS marks truncated response");
+
+    if (response.compare(0, prefix.size(), prefix) == 0 &&
+        response.size() >= prefix.size() + marker.size() &&
+        response.compare(
+            response.size() - marker.size(),
+            marker.size(),
+            marker
+        ) == 0) {
+        const std::string payload =
+            response.substr(prefix.size(), response.size() - prefix.size() - marker.size());
+        std::size_t username_count = 1;
+
+        if (!payload.empty()) {
+            username_count =
+                1 + static_cast<std::size_t>(
+                    std::count(payload.begin(), payload.end(), ',')
+                );
+        }
+
+        check(username_count < 31,
+            "LIST_USERS truncates oversized username list");
+        check(
+            payload.find(",,") == std::string::npos &&
+            payload.empty() == false,
+            "LIST_USERS payload contains valid comma-separated usernames"
+        );
+    }
+
+    connection.stop();
+}
+
 int main() {
     TerminalUI::print_system("Running ClientHandler tests...");
 
@@ -395,6 +507,7 @@ int main() {
     testMultipleRequests();
     testFragmentedRequest();
     testAuthenticationRateLimit();
+    testListUsersResponseLimit();
 
     TerminalUI::print_system(
         "ClientHandler tests completed. Passed: " +

@@ -408,12 +408,27 @@ bool ClientHandler::handleLine(const std::string& line) {
     if (request->command == "LIST_USERS") {
         const auto usernames = user_manager_.getAllUsernames();
 
+        const std::string prefix = "OK|USER_LIST|";
+        const std::string suffix = "|MORE";
+        const std::size_t budget = MAX_MESSAGE_SIZE - prefix.size() - suffix.size();
         std::string payload;
+        bool truncated = false;
 
         for (std::size_t i = 0; i < usernames.size(); ++i) {
-            if (i > 0) payload += ",";
+            const std::size_t separator = payload.empty() ? 0 : 1;
+
+            if (payload.size() > budget ||
+                separator > budget - payload.size() ||
+                usernames[i].size() > budget - payload.size() - separator) {
+                truncated = true;
+                break;
+            }
+
+            if (separator != 0) payload += ",";
             payload += usernames[i];
         }
+
+        if (truncated) payload += suffix;
 
         return sendAll(Protocol::formatOK(
             "USER_LIST",
