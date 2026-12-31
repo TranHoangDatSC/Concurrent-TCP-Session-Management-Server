@@ -2,6 +2,7 @@
 .vscode/
 build/
 build-tsan/
+build-asan/
 cmake-build-*/
 
 # Compiled files
