@@ -111,7 +111,6 @@ jobs:
           SERVER_PID=""
 
           stop_server() {
-            # Dọn cả server lẫn pipeline tail để giải phóng cổng 8080 trước test kế tiếp
             pkill -f '[c]tsms_server' 2>/dev/null || true
             if [ -n "$SERVER_PID" ]; then
               kill "$SERVER_PID" 2>/dev/null || true
@@ -135,7 +134,6 @@ jobs:
             echo "Starting a fresh CTSMS server..."
             rm -f /tmp/ctsms-server.log
 
-            # Giữ stdin mở bằng tail -f /dev/null (tránh tự quit khi EOF) và flush log theo dòng
             (tail -f /dev/null | stdbuf -oL ./build/ctsms_server > /tmp/ctsms-server.log 2>&1) &
             SERVER_PID=$!
 
