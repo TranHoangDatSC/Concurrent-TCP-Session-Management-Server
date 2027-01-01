@@ -112,10 +112,15 @@ jobs:
           SERVER_PID=""
 
           cleanup() {
+            local rc=$?
             if [ -n "$SERVER_PID" ]; then
               kill "$SERVER_PID" 2>/dev/null || true
               wait "$SERVER_PID" 2>/dev/null || true
               SERVER_PID=""
+            fi
+            if [ "$rc" -ne 0 ] && [ -f /tmp/ctsms-server.log ]; then
+              echo "=== /tmp/ctsms-server.log ==="
+              cat /tmp/ctsms-server.log
             fi
           }
 
@@ -123,6 +128,8 @@ jobs:
 
           start_server() {
             echo "Starting a fresh CTSMS server..."
+
+            rm -f /tmp/ctsms-server.log
 
             ./build/ctsms_server > /tmp/ctsms-server.log 2>&1 &
             SERVER_PID=$!
@@ -133,6 +140,12 @@ jobs:
           with socket.create_connection(("127.0.0.1", 8080), timeout=1):
               pass
           ' 2>/dev/null; then
+                sleep 0.2
+                if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+                  echo "Server died right after accepting probe:"
+                  cat /tmp/ctsms-server.log
+                  return 1
+                fi
                 echo "Server is ready."
                 return 0
               fi
@@ -159,7 +172,11 @@ jobs:
 
             start_server
             python3 "$1" ${2:+"$2"}
-            cleanup
+            if [ -n "$SERVER_PID" ]; then
+              kill "$SERVER_PID" 2>/dev/null || true
+              wait "$SERVER_PID" 2>/dev/null || true
+              SERVER_PID=""
+            fi
           }
 
           run_test scripts/test_oversized_register.py
