@@ -131,8 +131,8 @@ jobs:
 
             rm -f /tmp/ctsms-server.log
 
-            ./build/ctsms_server > /tmp/ctsms-server.log 2>&1 &
-            SERVER_PID=$!
+            setsid bash -c 'exec tail -f /dev/null | exec ./build/ctsms_server > /tmp/ctsms-server.log 2>&1' &
+            SERVER_PGID=$!
 
             for attempt in {1..30}; do
               if python3 -c '
