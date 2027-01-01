@@ -1,4 +1,3 @@
-
 name: CTSMS CI
 
 on:
@@ -96,7 +95,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build g++ libargon2-dev python3
+          sudo apt-get install -y cmake ninja-build g++ libargon2-dev python3 procps
 
       - name: Build CTSMS server
         run: |
@@ -111,13 +110,19 @@ jobs:
 
           SERVER_PID=""
 
-          cleanup() {
-            local rc=$?
+          stop_server() {
+            # Dọn cả server lẫn pipeline tail để giải phóng cổng 8080 trước test kế tiếp
+            pkill -f '[c]tsms_server' 2>/dev/null || true
             if [ -n "$SERVER_PID" ]; then
               kill "$SERVER_PID" 2>/dev/null || true
               wait "$SERVER_PID" 2>/dev/null || true
               SERVER_PID=""
             fi
+          }
+
+          cleanup() {
+            local rc=$?
+            stop_server
             if [ "$rc" -ne 0 ] && [ -f /tmp/ctsms-server.log ]; then
               echo "=== /tmp/ctsms-server.log ==="
               cat /tmp/ctsms-server.log
@@ -128,11 +133,11 @@ jobs:
 
           start_server() {
             echo "Starting a fresh CTSMS server..."
-
             rm -f /tmp/ctsms-server.log
 
-            setsid bash -c 'exec tail -f /dev/null | exec ./build/ctsms_server > /tmp/ctsms-server.log 2>&1' &
-            SERVER_PGID=$!
+            # Giữ stdin mở bằng tail -f /dev/null (tránh tự quit khi EOF) và flush log theo dòng
+            (tail -f /dev/null | stdbuf -oL ./build/ctsms_server > /tmp/ctsms-server.log 2>&1) &
+            SERVER_PID=$!
 
             for attempt in {1..30}; do
               if python3 -c '
@@ -141,7 +146,7 @@ jobs:
               pass
           ' 2>/dev/null; then
                 sleep 0.2
-                if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+                if ! kill -0 "$SERVER_PID" 2>/dev/null || ! pgrep -f '[c]tsms_server' >/dev/null; then
                   echo "Server died right after accepting probe:"
                   cat /tmp/ctsms-server.log
                   return 1
@@ -172,11 +177,7 @@ jobs:
 
             start_server
             python3 "$1" ${2:+"$2"}
-            if [ -n "$SERVER_PID" ]; then
-              kill "$SERVER_PID" 2>/dev/null || true
-              wait "$SERVER_PID" 2>/dev/null || true
-              SERVER_PID=""
-            fi
+            stop_server
           }
 
           run_test scripts/test_oversized_register.py
