@@ -85,3 +85,90 @@ jobs:
         env:
           TSAN_OPTIONS: halt_on_error=1
         run: ctest --test-dir build-tsan --output-on-failure
+
+  integration-tests:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++ libargon2-dev python3
+
+      - name: Build CTSMS server
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Debug
+          cmake --build build --parallel 2
+
+      - name: Run Python integration tests
+        shell: bash
+        run: |
+          set -e
+
+          SERVER_PID=""
+
+          cleanup() {
+            if [ -n "$SERVER_PID" ]; then
+              kill "$SERVER_PID" 2>/dev/null || true
+              wait "$SERVER_PID" 2>/dev/null || true
+              SERVER_PID=""
+            fi
+          }
+
+          trap cleanup EXIT
+
+          start_server() {
+            echo "Starting a fresh CTSMS server..."
+
+            ./build/ctsms_server > /tmp/ctsms-server.log 2>&1 &
+            SERVER_PID=$!
+
+            for attempt in {1..30}; do
+              if python3 -c '
+          import socket
+          with socket.create_connection(("127.0.0.1", 8080), timeout=1):
+              pass
+          ' 2>/dev/null; then
+                echo "Server is ready."
+                return 0
+              fi
+
+              if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+                echo "Server exited unexpectedly:"
+                cat /tmp/ctsms-server.log
+                return 1
+              fi
+
+              sleep 1
+            done
+
+            echo "Server startup timed out:"
+            cat /tmp/ctsms-server.log
+            return 1
+          }
+
+          run_test() {
+            echo ""
+            echo "========================================"
+            echo "Running: $1"
+            echo "========================================"
+
+            start_server
+            python3 "$1" ${2:+"$2"}
+            cleanup
+          }
+
+          run_test scripts/test_oversized_register.py
+          run_test scripts/test_password_boundary.py
+
+          run_test scripts/test_rate_limit.py threshold
+          run_test scripts/test_rate_limit.py shared
+          run_test scripts/test_rate_limit.py reset
+          run_test scripts/test_rate_limit.py malformed
+
+          echo ""
+          echo "All Python integration tests passed."
